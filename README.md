@@ -84,7 +84,7 @@ copy .env.example .env      # macOS / Linux 用 cp
 npm start
 ```
 
-看到「已連上 CampusSplitDB」後，用瀏覽器開啟 <http://localhost:3000>，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
+看到「已連上 CampusSplitDB」後，用瀏覽器開啟 `localhost:3000`，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
 
 - 若使用 SQL Server Express，在 `.env` 刪掉 `DB_PORT`，改填 `DB_INSTANCE=SQLEXPRESS`。
 - 若修改了 `06_create_app_login.sql` 裡的密碼，`.env` 的 `DB_PASSWORD` 也要一起改。
