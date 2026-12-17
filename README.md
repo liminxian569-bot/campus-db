@@ -2,8 +2,6 @@
 
 以 SQL Server 關聯式資料庫，解決宿舍室友、社團、班級「共同支出記帳」與「月底結算」的困難，並提供可實際操作的網頁介面。
 
-![網頁總覽](docs/screenshots/01_overview.png)
-
 ## 組員與分工
 
 | 姓名 | 分工 |
@@ -113,9 +111,3 @@ npm start
 | 還款金額超過欠款 | 錯誤 `50010 還款金額超過目前欠款` |
 | 輸入金額 `-100` | 被 `CK_Expenses_Amount` CHECK 約束拒絕 |
 | 以 `campus_app` 直接 `INSERT` 資料表 | `The INSERT permission was denied`，只能透過預存程序寫入 |
-
-**網頁畫面**
-
-| 交易 ROLLBACK 示範 | 建議還款方式 | 月報表 |
-|---|---|---|
-| ![rollback](docs/screenshots/02_rollback.png) | ![settle](docs/screenshots/03_settle.png) | ![report](docs/screenshots/04_report.png) |
