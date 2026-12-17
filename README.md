@@ -69,9 +69,10 @@ erDiagram
 ### 二、開啟 SQL Server 的網頁連線（只需設定一次）
 
 1. **開啟 SQL 驗證**：在 SSMS 左側伺服器名稱按右鍵 →「屬性」→「安全性」→ 選「SQL Server 及 Windows 驗證模式」→ 確定。
-2. **開啟 TCP/IP**：開啟「SQL Server 2019 設定管理員」→「SQL Server 網路設定」→「MSSQLSERVER 的通訊協定」（Express 版為 SQLEXPRESS）→ 將「TCP/IP」設為「啟用」。
-3. **重新啟動服務**：在設定管理員的「SQL Server 服務」中，對 SQL Server 按右鍵 →「重新啟動」。
-   - 若是 SQL Server Express，另外啟動「SQL Server Browser」服務。
+2. **開啟 TCP/IP**：開啟「SQL Server 2019 設定管理員」→「SQL Server 網路設定」→ 點選自己的執行個體（例如「MSSQLSERVER 的通訊協定」或「SQLSERVER2019 的通訊協定」）→ 將「TCP/IP」設為「啟用」。
+3. **固定連接埠 1433**（具名執行個體與 Express 版必做）：對「TCP/IP」按右鍵 →「內容」→「IP 位址」分頁 → 最下方「IPAll」的「TCP 動態通訊埠」清空、「TCP 通訊埠」填 `1433` → 確定。
+4. **重新啟動服務**：在設定管理員的「SQL Server 服務」中，對 SQL Server 按右鍵 →「重新啟動」。
+5. **確認**：在命令列執行 `netstat -ano | findstr 1433`，看到 `LISTENING` 即設定成功。
 
 ### 三、啟動網頁
 
@@ -84,7 +85,6 @@ npm start
 
 看到「已連上 CampusSplitDB」後，用瀏覽器開啟 `localhost:3000`，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
 
-- 若使用 SQL Server Express，在 `.env` 刪掉 `DB_PORT`，改填 `DB_INSTANCE=SQLEXPRESS`。
 - 若修改了 `06_create_app_login.sql` 裡的密碼，`.env` 的 `DB_PASSWORD` 也要一起改。
 
 ## 範例輸出
