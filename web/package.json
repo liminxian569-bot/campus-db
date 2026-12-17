@@ -1,0 +1,19 @@
+{
+  "name": "campus-split-web",
+  "version": "1.0.0",
+  "description": "校園共同支出與分帳管理系統 — 網頁介面",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "mssql": "^11.0.3"
+  }
+}

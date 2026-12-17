@@ -1,0 +1,261 @@
+// 校園共同支出與分帳管理系統 — 網頁後端
+// Node.js + Express + mssql（連線 SQL Server）
+// 原則：讀取用 SELECT（View / 資料表），寫入一律呼叫預存程序（交易控制在資料庫端）
+
+require('dotenv').config();
+const path = require('path');
+const express = require('express');
+const sql = require('mssql');
+
+const config = {
+  server: process.env.DB_SERVER || 'localhost',
+  database: process.env.DB_NAME || 'CampusSplitDB',
+  user: process.env.DB_USER || 'campus_app',
+  password: process.env.DB_PASSWORD || '',
+  options: {
+    encrypt: true,
+    trustServerCertificate: true, // 本機開發用自簽憑證
+  },
+  pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
+};
+// SQL Server Express 等具名執行個體：填 DB_INSTANCE（例如 SQLEXPRESS），不填 DB_PORT
+if (process.env.DB_INSTANCE) config.options.instanceName = process.env.DB_INSTANCE;
+else config.port = Number(process.env.DB_PORT || 1433);
+
+const poolPromise = sql.connect(config);
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// 把 handler 包起來：統一回傳 { data, sql }，sql 是給畫面上「資料庫動作紀錄」顯示用
+const route = (fn) => async (req, res) => {
+  try {
+    const pool = await poolPromise;
+    const { data, sql: sqlText } = await fn(pool, req);
+    res.json({ data, sql: sqlText });
+  } catch (err) {
+    const num = err.number || (err.originalError && err.originalError.info && err.originalError.info.number);
+    // 50000 以上是預存程序 THROW 的自訂錯誤；547 / 2627 是約束違反
+    if (num >= 50000 || num === 547 || num === 2627 || err.status === 400) {
+      res.status(400).json({ error: err.message, code: num || null, sql: req.sqlText || null });
+    } else {
+      console.error(err);
+      res.status(500).json({ error: '伺服器或資料庫連線錯誤：' + err.message });
+    }
+  }
+};
+
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+const toInt = (v, name) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw bad(`${name} 格式錯誤`);
+  return n;
+};
+
+// ---------- 讀取 ----------
+app.get('/api/health', route(async (pool) => {
+  const r = await pool.request().query('SELECT DB_NAME() AS db, @@VERSION AS version');
+  return { data: r.recordset[0], sql: 'SELECT DB_NAME(), @@VERSION' };
+}));
+
+app.get('/api/groups', route(async (pool) => {
+  const q = `SELECT g.group_id, g.group_name, g.group_type, COUNT(gm.user_id) AS member_count
+             FROM ExpenseGroups g LEFT JOIN GroupMembers gm ON gm.group_id = g.group_id
+             GROUP BY g.group_id, g.group_name, g.group_type ORDER BY g.group_id`;
+  const r = await pool.request().query(q);
+  return { data: r.recordset, sql: 'SELECT … FROM ExpenseGroups LEFT JOIN GroupMembers GROUP BY …' };
+}));
+
+app.get('/api/groups/:id/members', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('g', sql.Int, id).query(
+    `SELECT u.user_id, u.user_name, u.student_no, gm.member_role
+     FROM GroupMembers gm JOIN Users u ON u.user_id = gm.user_id
+     WHERE gm.group_id = @g ORDER BY u.user_id`);
+  return { data: r.recordset, sql: `SELECT … FROM GroupMembers JOIN Users WHERE group_id = ${id}` };
+}));
+
+app.get('/api/groups/:id/balances', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('g', sql.Int, id).query(
+    `SELECT user_id, user_name, total_paid, total_owed, settled_out, settled_in, net_balance
+     FROM vw_MemberBalance WHERE group_id = @g ORDER BY net_balance DESC`);
+  return { data: r.recordset, sql: `SELECT * FROM vw_MemberBalance WHERE group_id = ${id}` };
+}));
+
+app.get('/api/groups/:id/check', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('g', sql.Int, id).query(
+    `SELECT (SELECT ISNULL(SUM(net_balance), 0) FROM vw_MemberBalance WHERE group_id = @g) AS balance_sum,
+            (SELECT COUNT(*) FROM vw_ExpenseIntegrity WHERE group_id = @g) AS problem_count`);
+  return { data: r.recordset[0], sql: `SUM(net_balance) FROM vw_MemberBalance；COUNT(*) FROM vw_ExpenseIntegrity` };
+}));
+
+app.get('/api/groups/:id/expenses', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('g', sql.Int, id).query(
+    `SELECT e.expense_id, e.title, e.amount, e.category,
+            CONVERT(char(10), e.expense_date, 23) AS expense_date,
+            e.payer_id, p.user_name AS payer_name
+     FROM Expenses e JOIN Users p ON p.user_id = e.payer_id
+     WHERE e.group_id = @g
+     ORDER BY e.expense_date DESC, e.expense_id DESC;
+
+     SELECT s.expense_id, s.user_id, u.user_name, s.share_amount
+     FROM ExpenseShares s
+     JOIN Expenses e ON e.expense_id = s.expense_id
+     JOIN Users u ON u.user_id = s.user_id
+     WHERE e.group_id = @g ORDER BY s.expense_id, s.user_id;`);
+  const [expenses, shares] = r.recordsets;
+  const byId = new Map(expenses.map((e) => [e.expense_id, { ...e, shares: [] }]));
+  shares.forEach((s) => byId.get(s.expense_id) && byId.get(s.expense_id).shares.push(s));
+  return { data: [...byId.values()], sql: `SELECT … FROM Expenses JOIN ExpenseShares WHERE group_id = ${id}` };
+}));
+
+app.get('/api/groups/:id/settlements', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('g', sql.Int, id).query(
+    `SELECT s.settlement_id, f.user_name AS from_name, t.user_name AS to_name, s.amount,
+            CONVERT(char(16), s.settled_at, 120) AS settled_at
+     FROM Settlements s
+     JOIN Users f ON f.user_id = s.from_user_id
+     JOIN Users t ON t.user_id = s.to_user_id
+     WHERE s.group_id = @g ORDER BY s.settled_at DESC, s.settlement_id DESC`);
+  return { data: r.recordset, sql: `SELECT … FROM Settlements WHERE group_id = ${id}` };
+}));
+
+app.get('/api/groups/:id/suggestions', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const r = await pool.request().input('group_id', sql.Int, id).execute('sp_SuggestSettlements');
+  return { data: r.recordset, sql: `EXEC sp_SuggestSettlements @group_id = ${id}` };
+}));
+
+app.get('/api/groups/:id/report', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const year = toInt(req.query.year, '年份');
+  const month = toInt(req.query.month, '月份');
+  const r = await pool.request()
+    .input('group_id', sql.Int, id).input('year', sql.Int, year).input('month', sql.Int, month)
+    .execute('sp_MonthlyReport');
+  return {
+    data: { categories: r.recordsets[0], members: r.recordsets[1] },
+    sql: `EXEC sp_MonthlyReport @group_id = ${id}, @year = ${year}, @month = ${month}`,
+  };
+}));
+
+// ---------- 寫入（全部走預存程序）----------
+app.post('/api/groups/:id/expenses', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const b = req.body || {};
+  const payer = toInt(b.payer_id, '付款人');
+  const title = String(b.title || '').trim();
+  if (!title) throw bad('請輸入支出項目');
+  const amount = Number(b.amount);
+  if (!(amount > 0)) throw bad('金額必須大於 0');
+  const date = String(b.expense_date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('日期格式錯誤');
+
+  const r = pool.request()
+    .input('group_id', sql.Int, id)
+    .input('payer_id', sql.Int, payer)
+    .input('title', sql.NVarChar(100), title)
+    .input('amount', sql.Decimal(10, 2), amount)
+    .input('category', sql.NVarChar(20), String(b.category || '其他'))
+    .input('expense_date', sql.Date, date);
+
+  if (b.mode === 'custom') {
+    const shares = (b.shares || []).map((s) => ({ user_id: Number(s.user_id), amount: Number(s.amount) }));
+    const json = JSON.stringify(shares);
+    req.sqlText = `EXEC sp_AddExpenseCustomSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${json}'`;
+    const out = await r.input('shares', sql.NVarChar(sql.MAX), json).execute('sp_AddExpenseCustomSplit');
+    return {
+      data: out.recordset[0],
+      sql: `EXEC sp_AddExpenseCustomSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${json}'`,
+    };
+  }
+  const list = (b.participants || []).map(Number).join(',');
+  req.sqlText = `EXEC sp_AddExpenseEqualSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${list}'`;
+  const out = await r.input('participants', sql.NVarChar(400), list).execute('sp_AddExpenseEqualSplit');
+  return {
+    data: out.recordset[0],
+    sql: `EXEC sp_AddExpenseEqualSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${list}'`,
+  };
+}));
+
+app.delete('/api/expenses/:id', route(async (pool, req) => {
+  const id = toInt(req.params.id, '支出');
+  req.sqlText = `EXEC sp_DeleteExpense @expense_id = ${id}`;
+  await pool.request().input('expense_id', sql.Int, id).execute('sp_DeleteExpense');
+  return { data: { deleted: id }, sql: `EXEC sp_DeleteExpense @expense_id = ${id}` };
+}));
+
+app.post('/api/groups/:id/settlements', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const b = req.body || {};
+  const from = toInt(b.from_user_id, '還款人');
+  const to = toInt(b.to_user_id, '收款人');
+  const amount = Number(b.amount);
+  if (!(amount > 0)) throw bad('金額必須大於 0');
+  req.sqlText = `EXEC sp_AddSettlement ${id}, ${from}, ${to}, ${amount}`;
+  const out = await pool.request()
+    .input('group_id', sql.Int, id)
+    .input('from_user_id', sql.Int, from)
+    .input('to_user_id', sql.Int, to)
+    .input('amount', sql.Decimal(10, 2), amount)
+    .execute('sp_AddSettlement');
+  return { data: out.recordset[0], sql: `EXEC sp_AddSettlement ${id}, ${from}, ${to}, ${amount}` };
+}));
+
+// ---------- 群組與成員管理 ----------
+app.post('/api/groups', route(async (pool, req) => {
+  const b = req.body || {};
+  const name = String(b.group_name || '').trim();
+  const type = String(b.group_type || '');
+  if (!name) throw bad('請輸入群組名稱');
+  req.sqlText = `EXEC sp_CreateGroup N'${name}', N'${type}'`;
+  const out = await pool.request()
+    .input('group_name', sql.NVarChar(50), name)
+    .input('group_type', sql.NVarChar(10), type)
+    .execute('sp_CreateGroup');
+  return { data: out.recordset[0], sql: req.sqlText };
+}));
+
+app.delete('/api/groups/:id', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  req.sqlText = `EXEC sp_DeleteGroup @group_id = ${id}`;
+  await pool.request().input('group_id', sql.Int, id).execute('sp_DeleteGroup');
+  return { data: { deleted: id }, sql: req.sqlText };
+}));
+
+app.post('/api/groups/:id/members', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const b = req.body || {};
+  const name = String(b.user_name || '').trim();
+  const no = String(b.student_no || '').trim();
+  if (!no) throw bad('請輸入學號');
+  req.sqlText = `EXEC sp_AddMember ${id}, N'${name}', N'${no}'`;
+  const out = await pool.request()
+    .input('group_id', sql.Int, id)
+    .input('user_name', sql.NVarChar(50), name)
+    .input('student_no', sql.NVarChar(20), no)
+    .execute('sp_AddMember');
+  return { data: out.recordset[0], sql: req.sqlText };
+}));
+
+app.delete('/api/groups/:id/members/:uid', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const uid = toInt(req.params.uid, '成員');
+  req.sqlText = `EXEC sp_RemoveMember ${id}, ${uid}`;
+  await pool.request().input('group_id', sql.Int, id).input('user_id', sql.Int, uid).execute('sp_RemoveMember');
+  return { data: { removed: uid }, sql: req.sqlText };
+}));
+
+const PORT = Number(process.env.PORT || 3000);
+poolPromise
+  .then(() => app.listen(PORT, () => console.log(`已連上 ${config.database}，請開啟 http://localhost:${PORT}`)))
+  .catch((err) => {
+    console.error('無法連線到 SQL Server：', err.message);
+    console.error('請檢查 web/.env 的設定，並確認 SQL Server 已開啟 TCP/IP 與 SQL 驗證（見 README）。');
+    process.exit(1);
+  });

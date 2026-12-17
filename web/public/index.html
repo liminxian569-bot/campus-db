@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>校園分帳簿｜校園共同支出與分帳管理系統</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-type="宿舍">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="var(--accent)"/>
+        <path d="M20 9v20M10 15h20M10 15l-4 9a4 4 0 0 0 8 0zM30 15l-4 9a4 4 0 0 0 8 0zM14 31h12" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <h1>校園分帳簿</h1>
+        <p>宿舍、社團、班級的共同支出，一起記，月底一次算清楚</p>
+      </div>
+    </div>
+    <div id="checkBadge" class="check-badge">檢查帳目中</div>
+  </header>
+
+  <div class="shell">
+    <nav id="groupBar" class="group-tabs" aria-label="選擇群組"></nav>
+
+    <div class="sheet">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview">總覽</button>
+        <button class="tab" data-tab="add">新增支出</button>
+        <button class="tab" data-tab="settle">還款結算</button>
+        <button class="tab" data-tab="report">月報表</button>
+        <button class="tab" data-tab="members">成員</button>
+      </nav>
+
+      <!-- 總覽 -->
+      <section id="tab-overview" class="panel active">
+        <div class="section-head">
+          <h2>誰欠誰</h2>
+          <p>每位成員的淨餘額，以 0 為中心：往右是別人欠他，往左是他欠別人。</p>
+        </div>
+        <div id="balanceBoard" class="board"></div>
+
+        <div class="section-head">
+          <h2>支出紀錄</h2>
+          <p>點一筆支出，可以看每個人分攤多少。</p>
+        </div>
+        <div class="table-wrap">
+          <table class="list">
+            <thead><tr><th class="hide-sm">日期</th><th>項目</th><th>付款人</th><th class="num">金額</th><th class="num hide-sm">分攤</th><th></th></tr></thead>
+            <tbody id="expenseRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 新增支出 -->
+      <section id="tab-add" class="panel">
+        <form id="expenseForm" class="form" autocomplete="off">
+          <div class="section-head">
+            <h2>新增一筆共同支出</h2>
+            <p>誰先墊錢、花了多少、要哪些人分。</p>
+          </div>
+
+          <div class="grid">
+            <label class="span-2">項目<input name="title" required maxlength="100" placeholder="例如：12 月電費"></label>
+            <label>金額<span class="money-input"><span>NT$</span><input name="amount" type="number" min="0.01" step="0.01" required placeholder="0"></span></label>
+            <label>類別
+              <select name="category">
+                <option>水電</option><option>網路</option><option>日用品</option><option>餐飲</option>
+                <option>器材</option><option>場地</option><option>班費</option><option>其他</option>
+              </select>
+            </label>
+            <label>日期<input name="expense_date" type="date" required></label>
+            <label>付款人<select name="payer_id" id="payerSelect" required></select></label>
+          </div>
+
+          <div class="mode">
+            <span class="mode-label">分攤方式</span>
+            <div class="seg-group">
+              <label class="seg"><input type="radio" name="mode" value="equal" checked><span>均分</span></label>
+              <label class="seg"><input type="radio" name="mode" value="custom"><span>自訂金額</span></label>
+            </div>
+          </div>
+
+          <div id="shareList" class="share-list"></div>
+          <p id="shareHint" class="hint"></p>
+
+          <div class="form-foot">
+            <label class="demo-toggle">
+              <input type="checkbox" id="skipCheck">
+              <span>示範模式：網頁不先檢查，直接交給資料庫驗證</span>
+            </label>
+            <button type="submit" class="primary">新增支出</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 還款結算 -->
+      <section id="tab-settle" class="panel">
+        <div class="settle-layout">
+          <div>
+            <div class="section-head">
+              <h2>建議怎麼還</h2>
+              <p>欠最多的人先還給被欠最多的人，用最少的轉帳次數結清。</p>
+            </div>
+            <ol id="suggestList" class="suggest"></ol>
+          </div>
+
+          <form id="settleForm" class="form side" autocomplete="off">
+            <div class="section-head">
+              <h2>記錄一筆還款</h2>
+              <p>已經用現金或轉帳還錢時，在這裡記下來。</p>
+            </div>
+            <label>還款人<select name="from_user_id" id="fromSelect" required></select></label>
+            <label>收款人<select name="to_user_id" id="toSelect" required></select></label>
+            <label>金額<span class="money-input"><span>NT$</span><input name="amount" type="number" min="0.01" step="0.01" required placeholder="0"></span></label>
+            <button type="submit" class="primary">記錄還款</button>
+          </form>
+        </div>
+
+        <div class="section-head">
+          <h2>還款紀錄</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="list">
+            <thead><tr><th>時間</th><th>還款人</th><th>收款人</th><th class="num">金額</th></tr></thead>
+            <tbody id="settleRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 月報表 -->
+      <section id="tab-report" class="panel">
+        <form id="reportForm" class="report-bar">
+          <div class="section-head">
+            <h2>月報表</h2>
+            <p>這個月錢花在哪裡，每個人墊了多少、該付多少。</p>
+          </div>
+          <div class="report-pick">
+            <select name="year" id="yearSelect" aria-label="年"></select>
+            <select name="month" id="monthSelect" aria-label="月"></select>
+            <button class="primary" type="submit">產生月報表</button>
+          </div>
+        </form>
+        <div id="reportTotal" class="report-total"></div>
+        <div class="report-layout">
+          <div>
+            <h3>各類別支出</h3>
+            <div id="catChart"></div>
+          </div>
+          <div>
+            <h3>每人本月</h3>
+            <table class="list compact">
+              <thead><tr><th>成員</th><th class="num">代墊</th><th class="num">應付</th><th class="num">差額</th></tr></thead>
+              <tbody id="reportRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 成員 -->
+      <section id="tab-members" class="panel">
+        <div class="settle-layout">
+          <div>
+            <div class="section-head">
+              <h2>群組成員</h2>
+              <p>已經有付款、分攤或還款紀錄的成員不能移除，避免帳目失去依據。</p>
+            </div>
+            <div class="table-wrap">
+              <table class="list">
+                <thead><tr><th>姓名</th><th>學號</th><th>角色</th><th></th></tr></thead>
+                <tbody id="memberRows"></tbody>
+              </table>
+            </div>
+            <button type="button" id="deleteGroupBtn" class="danger-link">刪除這個群組</button>
+          </div>
+
+          <form id="memberForm" class="form side" autocomplete="off">
+            <div class="section-head">
+              <h2>加入成員</h2>
+              <p>用學號辨識同一個人。輸入已經存在的學號，會沿用原本的姓名，同一個人可以加入多個群組。</p>
+            </div>
+            <label>姓名<input name="user_name" maxlength="50" placeholder="例如：王小明"></label>
+            <label>學號<input name="student_no" maxlength="20" required placeholder="例如：B11500001"></label>
+            <button type="submit" class="primary">加入成員</button>
+          </form>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <aside class="sql-log" id="sqlPanel">
+    <button class="sql-head" id="sqlToggle" aria-expanded="true">
+      <span>資料庫動作紀錄</span>
+      <small>網頁每個操作實際執行的 SQL</small>
+      <span class="chev" aria-hidden="true"></span>
+    </button>
+    <ul id="sqlLog"></ul>
+  </aside>
+
+
+  <dialog id="groupDialog">
+    <form id="groupForm" method="dialog" autocomplete="off">
+      <h2>新增群組</h2>
+      <p>建立後，再到「成員」分頁把大家加進來。</p>
+      <label>群組名稱<input name="group_name" maxlength="50" required placeholder="例如：實齋 412 室"></label>
+      <label>類型
+        <select name="group_type">
+          <option>宿舍</option><option>社團</option><option>班級</option>
+        </select>
+      </label>
+      <div class="dialog-foot">
+        <button type="button" class="ghost" id="groupCancel">取消</button>
+        <button type="submit" class="primary">建立群組</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
