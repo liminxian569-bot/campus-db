@@ -314,10 +314,12 @@ $('#settleForm').addEventListener('submit', async (e) => {
 
 // ---------- 月報表 ----------
 function initReportSelects() {
-  const y = new Date().getFullYear();
+  const now = new Date();
+  const y = now.getFullYear();
+  const thisMonth = now.getMonth() + 1;
   $('#yearSelect').innerHTML = [y - 1, y].map((v) => `<option value="${v}" ${v === y ? 'selected' : ''}>${v} 年</option>`).join('');
   $('#monthSelect').innerHTML = Array.from({ length: 12 }, (_, i) => i + 1)
-    .map((m) => `<option value="${m}" ${m === 11 ? 'selected' : ''}>${m} 月</option>`).join('');
+    .map((m) => `<option value="${m}" ${m === thisMonth ? 'selected' : ''}>${m} 月</option>`).join('');
 }
 
 async function loadReport() {
