@@ -39,23 +39,6 @@ erDiagram
 
 淨餘額 = 代墊金額 − 應分攤金額 + 已還出金額 − 已收回金額（正數：別人欠我；負數：我欠別人）
 
-### 預存程序與檢視表
-
-| 名稱 | 類型 | 功能 |
-|---|---|---|
-| `sp_AddExpenseEqualSplit` | 預存程序 | 新增支出並均分；除不盡時無條件捨去到分，尾差由編號最小的成員負擔 |
-| `sp_AddExpenseCustomSplit` | 預存程序 | 新增支出並自訂每人金額（JSON 傳入），加總不等於總額即 ROLLBACK |
-| `sp_DeleteExpense` | 預存程序 | 刪除支出，分攤明細以 `ON DELETE CASCADE` 一併刪除 |
-| `sp_AddSettlement` | 預存程序 | 記錄還款；還款人必須有欠款且不可超額還款（SERIALIZABLE 隔離等級） |
-| `sp_SuggestSettlements` | 預存程序 | 建議還款方式（貪婪法：欠最多的人還給被欠最多的人，減少轉帳次數） |
-| `sp_MonthlyReport` | 預存程序 | 月結報表：類別統計、每人本月代墊與應付 |
-| `sp_CreateGroup` | 預存程序 | 建立群組 |
-| `sp_AddMember` | 預存程序 | 加入成員；以學號辨識同一人，學號已存在就沿用，同一人可加入多個群組；群組第一位成員自動成為管理員 |
-| `sp_RemoveMember` | 預存程序 | 移除成員；在群組內已有付款、分攤或還款紀錄的成員不能移除 |
-| `sp_DeleteGroup` | 預存程序 | 刪除群組；群組內還有支出或還款紀錄時不能刪除 |
-| `vw_MemberBalance` | 檢視表 | 每人淨餘額 |
-| `vw_ExpenseIntegrity` | 檢視表 | 帳目完整性檢查 |
-
 ## 環境說明
 
 | 項目 | 版本／說明 |
@@ -101,26 +84,10 @@ copy .env.example .env      # macOS / Linux 用 cp
 npm start
 ```
 
-看到「已連上 CampusSplitDB」後，用瀏覽器開啟 <http://localhost:3000>。
+看到「已連上 CampusSplitDB」後，用瀏覽器開啟 <http://localhost:3000>，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
 
 - 若使用 SQL Server Express，在 `.env` 刪掉 `DB_PORT`，改填 `DB_INSTANCE=SQLEXPRESS`。
 - 若修改了 `06_create_app_login.sql` 裡的密碼，`.env` 的 `DB_PASSWORD` 也要一起改。
-
-## 網頁功能
-
-| 分頁 | 功能 | 對應的資料庫物件 |
-|---|---|---|
-| 總覽 | 「誰欠誰」平衡圖（以 0 為中心的淨餘額）、支出紀錄與分攤明細、刪除支出 | `vw_MemberBalance`、`sp_DeleteExpense` |
-| 新增支出 | 均分或自訂金額，即時預覽每人應付 | `sp_AddExpenseEqualSplit`、`sp_AddExpenseCustomSplit` |
-| 還款結算 | 建議還款方式（一鍵記錄）、手動記錄還款、還款紀錄 | `sp_SuggestSettlements`、`sp_AddSettlement` |
-| 月報表 | 類別統計長條圖、每人本月消費 | `sp_MonthlyReport` |
-| 成員 | 加入成員、移除成員、刪除群組 | `sp_AddMember`、`sp_RemoveMember`、`sp_DeleteGroup` |
-| 群組列「＋新增群組」 | 建立新的宿舍、社團或班級群組 | `sp_CreateGroup` |
-
-- **從零開始使用**：按「＋新增群組」建立群組，到「成員」分頁輸入姓名和學號加入成員，再到「新增支出」記帳，淨餘額、建議還款和月報表會立即重新計算。
-- 右上角的**帳目驗證**會隨時檢查「群組淨餘額總和是否為 0」與「`vw_ExpenseIntegrity` 是否有異常」。
-- 畫面下方的**資料庫動作紀錄**會顯示每個操作實際執行的 SQL；被資料庫拒絕時，也會顯示錯誤訊息。
-- 新增支出勾選「示範模式」時，網頁不會先檢查，可直接觀察資料庫 `THROW` 並 `ROLLBACK`。
 
 ## 範例輸出
 
@@ -152,11 +119,3 @@ npm start
 | 交易 ROLLBACK 示範 | 建議還款方式 | 月報表 |
 |---|---|---|
 | ![rollback](docs/screenshots/02_rollback.png) | ![settle](docs/screenshots/03_settle.png) | ![report](docs/screenshots/04_report.png) |
-
-## 展示影片
-
-YouTube：（上傳後補上連結）
-
-## 授權
-
-本專案採用 [MIT License](LICENSE)。
