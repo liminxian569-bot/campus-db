@@ -31,6 +31,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="overview">總覽</button>
         <button class="tab" data-tab="add">新增支出</button>
+        <button class="tab" data-tab="invoice">掃發票</button>
         <button class="tab" data-tab="settle">還款結算</button>
         <button class="tab" data-tab="report">月報表</button>
         <button class="tab" data-tab="members">成員</button>
@@ -161,6 +162,71 @@
         </div>
       </section>
 
+      <!-- 掃發票（期末延伸） -->
+      <section id="tab-invoice" class="panel">
+        <div class="section-head">
+          <h2>掃電子發票記帳</h2>
+          <p>掃描發票上左右兩個 QR Code，自動帶入日期、金額與每個品項，再勾選每一項是誰的。</p>
+        </div>
+        <div class="scan-layout">
+          <div class="scan-box" id="scanBox">
+            <video id="camVideo" playsinline muted></video>
+            <img id="scanPreview" alt="上傳的發票照片" hidden>
+            <div class="scan-empty" id="scanEmpty">
+              <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 16V8h8M34 8h8v8M42 32v8h-8M14 40H6v-8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 24h28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+              <span>開啟鏡頭，或上傳發票照片</span>
+            </div>
+            <div class="scan-line" aria-hidden="true"></div>
+            <div class="qr-status">
+              <span id="qrLeft" class="qr-pill">左 QR：發票資訊</span>
+              <span id="qrRight" class="qr-pill">右 QR：其餘品項</span>
+            </div>
+          </div>
+          <div class="scan-actions">
+            <button type="button" id="camBtn" class="primary">開啟鏡頭掃描</button>
+            <label class="ghost file-btn">上傳發票照片<input type="file" id="invoiceFile" accept="image/*" hidden></label>
+            <details class="paste-box">
+              <summary>手動貼上 QR Code 內容</summary>
+              <textarea id="qrText" rows="4" placeholder="第一行貼左邊 QR Code 的內容，第二行貼右邊（以 ** 開頭）"></textarea>
+              <button type="button" id="qrTextBtn" class="ghost">解析</button>
+            </details>
+            <p class="hint">左邊的 QR Code 記錄發票號碼、日期、金額和前幾個品項；右邊以 ** 開頭，記錄其餘品項。兩個都掃到，品項才會完整。</p>
+          </div>
+        </div>
+
+        <form id="invoiceForm" class="invoice-form" autocomplete="off" hidden>
+          <div class="receipt">
+            <div><span>發票號碼</span><b id="invNo"></b></div>
+            <div><span>開立日期</span><b id="invDate"></b></div>
+            <div><span>賣方統編</span><b id="invSeller"></b></div>
+            <div><span>總計</span><b id="invTotal" class="big"></b></div>
+          </div>
+          <div class="grid">
+            <label class="span-2">項目名稱<input name="title" maxlength="100" placeholder="例如：全家宵夜"></label>
+            <label>類別
+              <select name="category">
+                <option>餐飲</option><option>日用品</option><option>水電</option><option>網路</option>
+                <option>器材</option><option>場地</option><option>班費</option><option>其他</option>
+              </select>
+            </label>
+            <label>付款人<select name="payer_id" id="invPayer"></select></label>
+          </div>
+          <h3 class="items-head">每個品項是誰的？<small>點名字切換，預設所有人一起分</small></h3>
+          <div class="table-wrap">
+            <table class="list items-table">
+              <thead><tr><th>品名</th><th class="num">數量</th><th class="num">單價</th><th class="num">小計</th><th>分攤的人</th></tr></thead>
+              <tbody id="invItems"></tbody>
+            </table>
+          </div>
+          <p id="invHint" class="hint"></p>
+          <div id="invPreview" class="inv-preview"></div>
+          <div class="form-foot">
+            <button type="button" id="invReset" class="ghost">重新掃描</button>
+            <button type="submit" class="primary">用這張發票記帳</button>
+          </div>
+        </form>
+      </section>
+
       <!-- 成員 -->
       <section id="tab-members" class="panel">
         <div class="settle-layout">
@@ -222,6 +288,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="/vendor/jsQR.js"></script>
   <script src="app.js"></script>
+  <script src="invoice.js"></script>
 </body>
 </html>

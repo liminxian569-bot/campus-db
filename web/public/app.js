@@ -2,6 +2,8 @@
 // 所有資料都向後端 API 要；後端再去查 SQL Server 的 View 或執行預存程序
 
 const state = { groups: [], groupId: null, members: [] };
+// 其他模組（掃發票）可以掛上的事件
+const hooks = { groupChanged: [], tabShown: [], refreshed: [] };
 const $ = (sel) => document.querySelector(sel);
 const money = (n) => Number(n).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,12 +89,14 @@ async function selectGroup(id) {
   fillMemberSelects();
   renderShareList();
   renderMembers();
+  hooks.groupChanged.forEach((fn) => fn());
   await refreshAll();
 }
 
 async function refreshAll() {
   if (!state.groupId) return;
   await Promise.all([loadBalances(), loadExpenses(), loadCheck(), loadSettlements(), loadSuggestions()]);
+  hooks.refreshed.forEach((fn) => fn());
   if ($('#tab-report').classList.contains('active')) loadReport();
 }
 
@@ -152,15 +156,17 @@ async function loadExpenses() {
   body.innerHTML = rows.map((e) => `
     <tr class="exp" data-id="${e.expense_id}" tabindex="0">
       <td class="date hide-sm">${e.expense_date}</td>
-      <td class="title"><b>${esc(e.title)}</b><span class="cat">${esc(e.category)}</span></td>
+      <td class="title"><b>${esc(e.title)}</b><span class="cat">${esc(e.category)}</span>${e.invoice_no ? '<span class="inv-tag">發票</span>' : ''}</td>
       <td>${esc(e.payer_name)}</td>
       <td class="num">${money(e.amount)}</td>
       <td class="num hide-sm" style="font-weight:400;font-size:14px">${e.shares.length} 人</td>
       <td class="num"><button class="link-btn" data-del="${e.expense_id}">刪除</button></td>
     </tr>
-    <tr class="detail" data-for="${e.expense_id}" hidden><td colspan="6"><div class="shares">
-      ${e.shares.map((s) => `<span class="share-chip">${esc(s.user_name)}<b>${money(s.share_amount)}</b></span>`).join('')}
-    </div></td></tr>`).join('');
+    <tr class="detail" data-for="${e.expense_id}" hidden><td colspan="6">
+      ${e.items && e.items.length ? `<div class="inv-detail"><span class="inv-no">發票 ${esc(e.invoice_no)}</span>${e.items.map((it) =>
+        `<div class="inv-line"><span>${esc(it.item_name)} × ${Number(it.quantity)}</span><span class="num">${money(it.line_amount)}</span><span class="who">${esc(it.sharers)}</span></div>`).join('')}</div>` : ''}
+      <div class="shares">${e.shares.map((s) => `<span class="share-chip">${esc(s.user_name)}<b>${money(s.share_amount)}</b></span>`).join('')}</div>
+    </td></tr>`).join('');
 
   const toggle = (tr) => {
     const d = body.querySelector(`tr.detail[data-for="${tr.dataset.id}"]`);
@@ -416,6 +422,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
   if (name === 'report' && state.groupId) loadReport();
+  hooks.tabShown.forEach((fn) => fn(name));
   if (name === 'overview') {
     const board = $('#balanceBoard');
     board.classList.remove('ready');
