@@ -65,6 +65,9 @@ erDiagram
 | 4 | `04_seed_data.sql` | 匯入虛構測試資料（**想從空白開始自己輸入資料，跳過這一支**） |
 | 5 | `05_demo_queries.sql` | Demo 查詢，一段一段反白執行 |
 | 6 | `06_create_app_login.sql` | 建立網頁專用帳號 `campus_app`（最小權限） |
+| 7 | `07_test_cases.sql` | （選用）21 組交易、約束與權限測試，執行後需重跑 01～04、06 還原資料 |
+| 8 | `08_performance_test.sql` | （選用）1,000／10,000 筆支出的查詢效能測試，執行後同樣需還原 |
+| 9 | `09_invoice.sql` | 期末延伸：電子發票資料表與依品項分攤的預存程序 |
 
 ### 二、開啟 SQL Server 的網頁連線（只需設定一次）
 
@@ -83,7 +86,7 @@ copy .env.example .env      # macOS / Linux 用 cp
 npm start
 ```
 
-看到「已連上 CampusSplitDB」後，用瀏覽器開啟 `localhost:3000`，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
+程式更新後請先重新執行一次 `npm install`。看到「已連上 CampusSplitDB」後，用瀏覽器開啟 `localhost:3000`，按「＋新增群組」建立群組、在「成員」分頁加入成員，就可以開始記帳。
 
 - 若修改了 `06_create_app_login.sql` 裡的密碼，`.env` 的 `DB_PASSWORD` 也要一起改。
 
