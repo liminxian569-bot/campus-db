@@ -1,6 +1,14 @@
 ﻿USE CampusSplitDB;
 GO
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
 
+/* =========================================================
+   View 1：每人淨餘額
+   淨餘額 = 代墊 − 應分攤 + 已還出 − 已收回
+   正數：別人欠我；負數：我欠別人
+   ========================================================= */
 CREATE OR ALTER VIEW vw_MemberBalance
 AS
 SELECT
@@ -32,6 +40,11 @@ LEFT JOIN (SELECT group_id, to_user_id, SUM(amount) AS total
        ON recv.group_id = gm.group_id AND recv.to_user_id = gm.user_id;
 GO
 
+/* =========================================================
+   View 2：帳目完整性檢查
+   列出「分攤加總 ≠ 支出總額」或「分攤者不是群組成員」的支出
+   正常情況下這個 View 應該查不到任何資料
+   ========================================================= */
 CREATE OR ALTER VIEW vw_ExpenseIntegrity
 AS
 SELECT e.expense_id,
@@ -55,6 +68,11 @@ WHERE ISNULL(s.share_total, 0) <> e.amount
    OR ISNULL(s.non_member_cnt, 0) > 0;
 GO
 
+/* =========================================================
+   SP 1：新增支出（均分）
+   @participants 以逗號分隔的 user_id，例如 N'1,2,3,4'
+   除不盡時：每人先無條件捨去到小數第 2 位，尾差由 user_id 最小者負擔
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_AddExpenseEqualSplit
     @group_id     INT,
     @payer_id     INT,
@@ -101,6 +119,8 @@ BEGIN
         SELECT @expense_id, user_id,
                CASE WHEN user_id = @first THEN @amount - @share * (@n - 1) ELSE @share END
         FROM @p;
+
+        -- 最後把關：分攤加總必須等於總額，否則整筆 ROLLBACK
         IF (SELECT SUM(share_amount) FROM ExpenseShares WHERE expense_id = @expense_id) <> @amount
             THROW 50003, N'分攤加總不等於支出總額', 1;
 
@@ -113,6 +133,11 @@ BEGIN
     END CATCH
 END;
 GO
+
+/* =========================================================
+   SP 2：新增支出（不均分攤，每人金額自訂）
+   @shares 為 JSON，例如 N'[{"user_id":1,"amount":300},{"user_id":2,"amount":200}]'
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_AddExpenseCustomSplit
     @group_id     INT,
     @payer_id     INT,
@@ -173,6 +198,9 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 3：刪除支出（分攤明細由 ON DELETE CASCADE 一併刪除）
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_DeleteExpense
     @expense_id INT
 AS
@@ -197,6 +225,10 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 4：記錄還款
+   規則：還款人必須真的欠錢，且還款金額不能超過他目前欠的金額
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_AddSettlement
     @group_id     INT,
     @from_user_id INT,
@@ -208,6 +240,7 @@ BEGIN
     SET XACT_ABORT ON;
 
     BEGIN TRY
+        -- SERIALIZABLE：避免兩個人同時對同一位成員記還款，造成超額還款
         SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
         BEGIN TRANSACTION;
 
@@ -241,6 +274,11 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 5：建議還款方式（貪婪法，減少轉帳次數）
+   每次讓「欠最多的人」還給「被欠最多的人」，直到全部歸零
+   最多 n−1 筆轉帳（n 為有餘額的人數）
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_SuggestSettlements
     @group_id INT
 AS
@@ -276,6 +314,10 @@ BEGIN
     ORDER BY r.step;
 END;
 GO
+
+/* =========================================================
+   SP 6：月結報表（兩個結果集：類別統計、每人本月消費）
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_MonthlyReport
     @group_id INT,
     @year     INT,
@@ -317,6 +359,9 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 7：建立群組
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_CreateGroup
     @group_name NVARCHAR(50),
     @group_type NVARCHAR(10)
@@ -344,6 +389,11 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 8：加入成員
+   以學號辨識同一個人：學號已存在就沿用該使用者（同一人可加入多個群組），
+   不存在就先建立使用者。群組的第一位成員自動成為 admin
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_AddMember
     @group_id   INT,
     @user_name  NVARCHAR(50),
@@ -393,6 +443,10 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 9：移除成員
+   成員在此群組只要有任何帳務紀錄（付款、分攤、還款）就不能移除，避免帳目失去依據
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_RemoveMember
     @group_id INT,
     @user_id  INT
@@ -425,6 +479,9 @@ BEGIN
 END;
 GO
 
+/* =========================================================
+   SP 10：刪除群組（群組內還有支出或還款紀錄時不能刪）
+   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_DeleteGroup
     @group_id INT
 AS
