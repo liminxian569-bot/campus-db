@@ -27,6 +27,8 @@ const poolPromise = sql.connect(config);
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+// 掃描 QR Code 用的 jsQR（從 node_modules 提供，不需連外）
+app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
 
 // 把 handler 包起來：統一回傳 { data, sql }，sql 是給畫面上「資料庫動作紀錄」顯示用
 const route = (fn) => async (req, res) => {
@@ -37,6 +39,10 @@ const route = (fn) => async (req, res) => {
   } catch (err) {
     const num = err.number || (err.originalError && err.originalError.info && err.originalError.info.number);
     // 50000 以上是預存程序 THROW 的自訂錯誤；547 / 2627 是約束違反
+    if (num === 2812 || num === 208) {
+      // 找不到預存程序或資料表：通常是還沒執行期末延伸的 09 腳本
+      return res.status(400).json({ error: '資料庫還沒有這個功能，請先在 SSMS 執行 09_invoice.sql', code: num, sql: req.sqlText || null });
+    }
     if (num >= 50000 || num === 547 || num === 2627 || err.status === 400) {
       res.status(400).json({ error: err.message, code: num || null, sql: req.sqlText || null });
     } else {
@@ -108,8 +114,19 @@ app.get('/api/groups/:id/expenses', route(async (pool, req) => {
      JOIN Users u ON u.user_id = s.user_id
      WHERE e.group_id = @g ORDER BY s.expense_id, s.user_id;`);
   const [expenses, shares] = r.recordsets;
-  const byId = new Map(expenses.map((e) => [e.expense_id, { ...e, shares: [] }]));
+  const byId = new Map(expenses.map((e) => [e.expense_id, { ...e, shares: [], items: [] }]));
   shares.forEach((s) => byId.get(s.expense_id) && byId.get(s.expense_id).shares.push(s));
+  // 發票品項（執行過 09 才有；沒有就略過）
+  try {
+    const inv = await pool.request().input('g', sql.Int, id).query(
+      `SELECT d.expense_id, d.invoice_no, d.line_no, d.item_name, d.quantity, d.unit_price, d.line_amount, d.sharers
+       FROM vw_InvoiceItemDetail d JOIN Expenses e ON e.expense_id = d.expense_id
+       WHERE e.group_id = @g ORDER BY d.expense_id, d.line_no`);
+    inv.recordset.forEach((it) => {
+      const e = byId.get(it.expense_id);
+      if (e) { e.invoice_no = it.invoice_no; e.items.push(it); }
+    });
+  } catch (e) { /* 尚未執行 09_invoice.sql */ }
   return { data: [...byId.values()], sql: `SELECT … FROM Expenses JOIN ExpenseShares WHERE group_id = ${id}` };
 }));
 
@@ -205,6 +222,29 @@ app.post('/api/groups/:id/settlements', route(async (pool, req) => {
     .input('amount', sql.Decimal(10, 2), amount)
     .execute('sp_AddSettlement');
   return { data: out.recordset[0], sql: `EXEC sp_AddSettlement ${id}, ${from}, ${to}, ${amount}` };
+}));
+
+// ---------- 期末延伸：電子發票記帳 ----------
+app.post('/api/groups/:id/invoice-expenses', route(async (pool, req) => {
+  const id = toInt(req.params.id, '群組');
+  const b = req.body || {};
+  const payer = toInt(b.payer_id, '付款人');
+  const inv = b.invoice || {};
+  if (!/^[A-Z]{2}\d{8}$/.test(String(inv.invoice_no || ''))) throw bad('發票號碼格式錯誤');
+  const json = JSON.stringify({
+    invoice_no: inv.invoice_no, invoice_date: inv.invoice_date, seller_ubn: inv.seller_ubn, total: Number(inv.total),
+    items: (inv.items || []).map((it) => ({ name: String(it.name).slice(0, 100), qty: Number(it.qty), price: Number(it.price), sharers: (it.sharers || []).map(Number) })),
+  });
+  const title = String(b.title || '').trim();
+  req.sqlText = `EXEC sp_AddInvoiceExpense ${id}, ${payer}, N'${title}', N'${b.category || ''}', N'{"invoice_no":"${inv.invoice_no}", … ${inv.items ? inv.items.length : 0} 個品項}'`;
+  const out = await pool.request()
+    .input('group_id', sql.Int, id)
+    .input('payer_id', sql.Int, payer)
+    .input('title', sql.NVarChar(100), title)
+    .input('category', sql.NVarChar(20), String(b.category || '其他'))
+    .input('invoice', sql.NVarChar(sql.MAX), json)
+    .execute('sp_AddInvoiceExpense');
+  return { data: out.recordset[0], sql: req.sqlText };
 }));
 
 // ---------- 群組與成員管理 ----------
