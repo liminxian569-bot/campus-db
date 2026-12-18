@@ -1,12 +1,3 @@
-/* =========================================================
-   期末延伸：掃電子發票自動記帳，依品項分攤
-   需先執行 01～03（建議在 06 之前或之後皆可）
-   - Invoices：一張發票對應一筆支出，發票號碼不可重複（同一張發票不能記兩次帳）
-   - InvoiceItems：發票上的每個品項
-   - InvoiceItemShares：每個品項由哪些人分攤
-   分攤規則：每個品項由勾選的人均分，除不盡的尾差給該品項中編號最小的人，
-            再把每個人在各品項的金額加總，寫入 ExpenseShares
-   ========================================================= */
 USE CampusSplitDB;
 GO
 SET ANSI_NULLS ON;
@@ -51,13 +42,6 @@ CREATE TABLE InvoiceItemShares (
 );
 GO
 
-/* =========================================================
-   SP：用發票新增支出（依品項分攤）
-   @invoice 為 JSON，例如：
-   {"invoice_no":"AB12345678","invoice_date":"2026-12-17","seller_ubn":"12345678","total":232,
-    "items":[{"name":"大亨堡","qty":2,"price":45,"sharers":[1,2]},
-             {"name":"可樂","qty":2,"price":29,"sharers":[2,3]}]}
-   ========================================================= */
 CREATE OR ALTER PROCEDURE sp_AddInvoiceExpense
     @group_id  INT,
     @payer_id  INT,
@@ -78,7 +62,7 @@ BEGIN
         DECLARE @ubn CHAR(8)       = ISNULL(JSON_VALUE(@invoice, '$.seller_ubn'), '00000000');
         DECLARE @total DECIMAL(10,2) = TRY_CAST(JSON_VALUE(@invoice, '$.total') AS DECIMAL(10,2));
 
-        -- 品項
+      
         DECLARE @items TABLE (line_no INT PRIMARY KEY, item_name NVARCHAR(100), quantity DECIMAL(10,2), unit_price DECIMAL(10,2), sharers NVARCHAR(MAX));
         INSERT INTO @items
         SELECT CAST([key] AS INT) + 1,
@@ -88,7 +72,7 @@ BEGIN
                JSON_QUERY(value, '$.sharers')
         FROM OPENJSON(@invoice, '$.items');
 
-        -- 每個品項的分攤人
+   
         DECLARE @sh TABLE (line_no INT, user_id INT, PRIMARY KEY (line_no, user_id));
         INSERT INTO @sh
         SELECT DISTINCT i.line_no, TRY_CAST(s.value AS INT)
@@ -121,7 +105,6 @@ BEGIN
         IF (SELECT SUM(CAST(quantity * unit_price AS DECIMAL(12,2))) FROM @items) <> @total
             THROW 50021, N'品項金額加總與發票總額不符', 1;
 
-        -- 寫入支出、發票、品項、品項分攤
         INSERT INTO Expenses (group_id, payer_id, title, amount, category, expense_date)
         VALUES (@group_id, @payer_id, ISNULL(NULLIF(@title, N''), CONCAT(N'發票 ', @no)), @total,
                 ISNULL(NULLIF(@category, N''), N'其他'), @date);
@@ -137,7 +120,6 @@ BEGIN
         INSERT INTO InvoiceItemShares (invoice_id, line_no, user_id)
         SELECT @invoice_id, line_no, user_id FROM @sh;
 
-        -- 依品項計算每人應付：品項金額 ÷ 人數（無條件捨去到分），尾差給該品項編號最小的人
         ;WITH per_item AS (
             SELECT s.line_no, s.user_id,
                    CAST(i.quantity * i.unit_price AS DECIMAL(12,2)) AS line_amount,
@@ -169,9 +151,6 @@ BEGIN
 END;
 GO
 
-/* =========================================================
-   View：發票品項與分攤人（網頁顯示用）
-   ========================================================= */
 CREATE OR ALTER VIEW vw_InvoiceItemDetail
 AS
 SELECT inv.expense_id, inv.invoice_no, inv.invoice_date, inv.seller_ubn,
