@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-type="宿舍">
+  <div class="layout">
+  <div class="main-col">
   <header class="topbar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -252,6 +254,34 @@
 
     </div>
   </div>
+  </div>
+
+  <aside id="aiPanel" class="ai-panel" aria-label="Claude AI 智慧分帳助手">
+    <div class="ai-head">
+      <div>
+        <h2>Claude AI 智慧分帳助手</h2>
+        <span id="aiMode" class="ai-mode">檢查中</span>
+      </div>
+      <div class="ai-head-btns">
+        <button type="button" id="aiClear" class="ghost small">清除對話</button>
+        <button type="button" id="aiCollapse" class="ai-close" aria-label="收合 AI 助手"><span aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <div class="ai-ctx">
+      <span id="aiGroup">目前群組：未選擇</span>
+      <label>我是<select id="aiMe"><option value="">未設定</option></select></label>
+    </div>
+    <div id="aiMsgs" class="ai-msgs" aria-live="polite"></div>
+    <div id="aiQuick" class="ai-quick"></div>
+    <form id="aiForm" class="ai-form" autocomplete="off">
+      <textarea id="aiInput" rows="2" maxlength="1000" placeholder="例如：王小明付了 1200 元電費，大家平分"></textarea>
+      <button type="submit" id="aiSend" class="primary">傳送</button>
+    </form>
+    <p class="ai-note">Enter 傳送，Shift + Enter 換行。AI 只會建立預覽，按「確認寫入」才會寫入資料庫。</p>
+  </aside>
+  </div>
+
+  <button type="button" id="aiFab" class="ai-fab" aria-controls="aiPanel" aria-expanded="false">AI 助手</button>
 
   <aside class="sql-log" id="sqlPanel">
     <button class="sql-head" id="sqlToggle" aria-expanded="true">
@@ -284,5 +314,6 @@
   <script src="/vendor/jsQR.js"></script>
   <script src="app.js"></script>
   <script src="invoice.js"></script>
+  <script src="ai.js"></script>
 </body>
 </html>

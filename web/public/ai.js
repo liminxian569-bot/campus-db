@@ -1,0 +1,262 @@
+(() => {
+  const ai = { conv: null, groupId: null, mode: 'off', busy: false, cards: new Map() };
+  const TOOL_NAMES = {
+    get_group_members: '成員名單', get_group_balances: '成員餘額', get_expenses: '支出紀錄',
+    get_settlement_suggestions: '還款建議', get_monthly_report: '月報表',
+    prepare_equal_expense: '建立均分預覽', prepare_custom_expense: '建立自訂分攤預覽', prepare_settlement: '建立還款預覽',
+  };
+  const QUICK = ['目前誰欠最多錢？', '現在大家應該怎麼還錢？', '幫我分析這個月的支出', '所有人都結清了嗎？'];
+
+  const panel = $('#aiPanel');
+  const msgs = $('#aiMsgs');
+  const input = $('#aiInput');
+  const send = $('#aiSend');
+
+  function setSqlHeight() {
+    const sqlPanel = $('#sqlPanel');
+    const h = Math.max(0, window.innerHeight - sqlPanel.getBoundingClientRect().top);
+    document.documentElement.style.setProperty('--sqlh', `${Math.round(h)}px`);
+  }
+  window.addEventListener('resize', setSqlHeight);
+  $('#sqlPanel').addEventListener('transitionend', setSqlHeight);
+  $('#sqlToggle').addEventListener('click', () => setTimeout(setSqlHeight, 320));
+
+  const narrow = () => window.matchMedia('(max-width: 1100px)').matches;
+  function setOpen(open) {
+    document.body.classList.toggle('ai-open', open);
+    document.body.classList.toggle('ai-collapsed', !open);
+    $('#aiFab').setAttribute('aria-expanded', String(open));
+    try { localStorage.setItem('aiOpen', open ? '1' : '0'); } catch (e) { }
+    if (open && !narrow()) input.focus();
+  }
+  $('#aiCollapse').addEventListener('click', () => setOpen(false));
+  $('#aiFab').addEventListener('click', () => setOpen(true));
+  let saved = null;
+  try { saved = localStorage.getItem('aiOpen'); } catch (e) { }
+  setOpen(narrow() ? false : saved !== '0');
+
+  function md(text) {
+    const lines = esc(text).split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const l = lines[i];
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+        const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const head = cells(l);
+        const align = cells(lines[i + 1]).map((c) => (/:$/.test(c) ? 'num' : ''));
+        i += 2;
+        const body = [];
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { body.push(cells(lines[i])); i += 1; }
+        i -= 1;
+        out.push(`<table class="ai-table"><thead><tr>${head.map((h, k) => `<th class="${align[k]}">${h}</th>`).join('')}</tr></thead><tbody>${body.map((r) => `<tr>${r.map((c, k) => `<td class="${align[k]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+        continue;
+      }
+      if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+        const ordered = /^\s*\d+\./.test(l);
+        const items = [];
+        while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')); i += 1; }
+        i -= 1;
+        out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${x}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+        continue;
+      }
+      out.push(l.trim() ? `<p>${l}</p>` : '');
+    }
+    return out.join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  }
+
+  function scroll() { msgs.scrollTop = msgs.scrollHeight; }
+
+  function addMsg(role, html, extra = '') {
+    const div = document.createElement('div');
+    div.className = `ai-msg ${role}`;
+    div.innerHTML = `<div class="bubble">${html}</div>${extra}`;
+    msgs.appendChild(div);
+    scroll();
+    return div;
+  }
+
+  function welcome() {
+    msgs.innerHTML = '';
+    const g = state.groups.find((x) => x.group_id === state.groupId);
+    if (ai.mode === 'off') {
+      addMsg('sys', '<p><b>AI 助手尚未設定。</b></p><p>在 <code>web/.env</code> 填入 <code>ANTHROPIC_API_KEY</code> 與 <code>ANTHROPIC_MODEL</code> 後重新啟動 <code>npm start</code> 即可使用。左邊原本的記帳功能都能照常使用。</p>');
+      return;
+    }
+    addMsg('ai', `<p>你好，我可以幫${g ? `「${esc(g.group_name)}」` : '這個群組'}記帳、查欠款、記錄還款和分析月報表。</p><p>要寫入資料庫的操作，我只會先建立預覽，你按「確認」才會真的寫入。</p>`);
+  }
+
+  function renderQuick() {
+    const first = state.members[0] ? state.members[0].user_name : '王小明';
+    $('#aiQuick').innerHTML = QUICK.map((q) => `<button type="button" class="chip" data-send="${esc(q)}">${esc(q)}</button>`).join('') +
+      `<button type="button" class="chip outline" data-fill="${esc(`${first}付了 500 元晚餐，大家平分`)}">記一筆支出…</button>`;
+    $('#aiQuick').querySelectorAll('[data-send]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.send)));
+    $('#aiQuick').querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.fill; input.focus(); }));
+  }
+
+  function renderMe() {
+    const sel = $('#aiMe');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">未設定</option>' + state.members.map((m) => `<option value="${m.user_id}">${esc(m.user_name)}</option>`).join('');
+    if (state.members.some((m) => String(m.user_id) === cur)) sel.value = cur;
+  }
+
+  function cardHtml(op) {
+    const p = op.preview;
+    const rows = p.kind === '還款紀錄'
+      ? `<div class="pv-flow"><b>${esc(p.from)}</b><span>還給</span><b>${esc(p.to)}</b><strong>${money(p.amount)}</strong></div>
+         <dl><dt>還款後</dt><dd>${esc(p.from)} ${p.from_after > 0 ? '+' : ''}${money(p.from_after)}，${esc(p.to)} ${p.to_after > 0 ? '+' : ''}${money(p.to_after)}</dd></dl>`
+      : `<dl>
+           <dt>項目</dt><dd>${esc(p.title)}<span class="cat">${esc(p.category)}</span></dd>
+           <dt>金額</dt><dd class="num-l">${money(p.amount)} 元</dd>
+           <dt>日期</dt><dd>${esc(p.date)}</dd>
+           <dt>付款人</dt><dd>${esc(p.payer)}</dd>
+         </dl>
+         <div class="pv-shares">${p.shares.map((s) => `<span class="share-chip">${esc(s.name)}<b>${money(s.amount)}</b></span>`).join('')}</div>`;
+    return `<div class="pv-card" data-op="${op.id}">
+      <div class="pv-head"><span>${esc(p.kind)}預覽</span><small class="pv-state">尚未寫入，10 分鐘內有效</small></div>
+      ${rows}
+      <div class="pv-actions">
+        <button type="button" class="ghost small" data-act="cancel">取消</button>
+        <button type="button" class="ghost small" data-act="edit">修改</button>
+        <button type="button" class="primary small" data-act="confirm">確認寫入</button>
+      </div>
+    </div>`;
+  }
+
+  function setCard(id, cls, text) {
+    const el = msgs.querySelector(`.pv-card[data-op="${id}"]`);
+    if (!el) return;
+    el.className = `pv-card ${cls}`;
+    el.querySelector('.pv-state').textContent = text;
+    if (cls !== 'busy') el.querySelectorAll('.pv-actions button').forEach((b) => b.remove());
+  }
+
+  function attachCard(op) {
+    ai.cards.set(op.id, op);
+    const el = msgs.querySelector(`.pv-card[data-op="${op.id}"]`);
+    el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(op, b.dataset.act, el)));
+  }
+
+  async function act(op, what, el) {
+    el.querySelectorAll('.pv-actions button').forEach((b) => (b.disabled = true));
+    if (what === 'confirm') {
+      setCard(op.id, 'busy', '寫入資料庫中…');
+      const res = await fetch(`/api/ai/pending/${op.id}/confirm`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group_id: state.groupId }),
+      });
+      const r = await res.json().catch(() => ({ error: '伺服器沒有回應' }));
+      if (res.ok) {
+        if (r.sql) logSql(`[AI 確認] ${r.sql}`);
+        const id = op.type === 'settlement' ? r.op.result.new_settlement_id : r.op.result.new_expense_id;
+        setCard(op.id, 'done', r.already ? `已經寫入過了（編號 ${id}），沒有重複記帳` : `已寫入資料庫（編號 ${id}）`);
+        addMsg('sys', `<p>✓ ${esc(op.preview.kind)}已寫入資料庫，編號 ${id}。左邊的餘額與紀錄已更新。</p>`);
+        toast(`AI 助手：${op.preview.kind}已寫入資料庫`);
+        await refreshAll();
+      } else {
+        if (r.sql) logSql(`[AI 確認] ${r.sql}`, r.error, true);
+        setCard(op.id, 'failed', `沒有寫入：${r.error}`);
+        addMsg('sys', `<p>✕ 沒有寫入資料庫：${esc(r.error)}</p>`);
+      }
+      return;
+    }
+    const res = await fetch(`/api/ai/pending/${op.id}/cancel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group_id: state.groupId }),
+    });
+    const r = await res.json().catch(() => ({}));
+    setCard(op.id, 'cancelled', res.ok ? '已取消，沒有寫入資料庫' : (r.error || '無法取消'));
+    if (what === 'edit') {
+      input.value = '修改剛剛那筆：';
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
+
+  async function submit(text) {
+    const message = String(text || '').trim();
+    if (!message || ai.busy || !state.groupId || ai.mode === 'off') return;
+    ai.busy = true;
+    send.disabled = true;
+    addMsg('user', `<p>${esc(message).replace(/\n/g, '<br>')}</p>`);
+    input.value = '';
+    const wait = addMsg('ai thinking', '<span class="dots"><i></i><i></i><i></i></span>AI 處理中');
+    try {
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conv_id: ai.conv, group_id: state.groupId, me_id: Number($('#aiMe').value) || null, message }),
+      });
+      const r = await res.json().catch(() => ({ error: '伺服器沒有回應，請確認 npm start 還在執行' }));
+      wait.remove();
+      if (r.conv_id) ai.conv = r.conv_id;
+      (r.sql || []).forEach((s) => logSql(`[AI] ${s}`));
+      if (!res.ok || r.error) {
+        addMsg('ai error', `<p>${esc(r.error || '發生錯誤')}</p>`);
+      } else {
+        const used = [...new Set(r.tools || [])].map((t) => TOOL_NAMES[t] || t);
+        const trace = used.length ? `<div class="ai-trace">查詢資料庫：${used.map(esc).join('、')}</div>` : '';
+        const cards = (r.pending || []).map(cardHtml).join('');
+        addMsg('ai', md(r.reply), trace + cards);
+        (r.pending || []).forEach(attachCard);
+        if (r.ui && r.ui.showReport) showReport(r.ui.showReport);
+      }
+    } catch (err) {
+      wait.remove();
+      addMsg('ai error', `<p>連線失敗：${esc(err.message)}</p>`);
+    } finally {
+      ai.busy = false;
+      send.disabled = false;
+      scroll();
+    }
+  }
+
+  function showReport({ year, month }) {
+    const ys = $('#yearSelect');
+    if (![...ys.options].some((o) => Number(o.value) === year)) ys.insertAdjacentHTML('beforeend', `<option value="${year}">${year} 年</option>`);
+    ys.value = String(year);
+    $('#monthSelect').value = String(month);
+    switchTab('report');
+  }
+
+  $('#aiForm').addEventListener('submit', (e) => { e.preventDefault(); submit(input.value); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(input.value); }
+  });
+
+  async function resetConversation(notice) {
+    if (ai.conv) {
+      await fetch('/api/ai/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conv_id: ai.conv }) }).catch(() => { });
+    }
+    ai.conv = null;
+    ai.cards.clear();
+    welcome();
+    if (notice) addMsg('sys', `<p>${notice}</p>`);
+  }
+
+  $('#aiClear').addEventListener('click', () => resetConversation('對話已清除，未確認的操作都已失效。'));
+
+  hooks.groupChanged.push(() => {
+    const g = state.groups.find((x) => x.group_id === state.groupId);
+    $('#aiGroup').textContent = g ? `目前群組：${g.group_name}` : '目前群組：未選擇';
+    renderMe();
+    renderQuick();
+    if (ai.groupId !== state.groupId) {
+      const had = ai.groupId !== null;
+      ai.groupId = state.groupId;
+      resetConversation(had && g ? `已切換到「${esc(g.group_name)}」，AI 對話重新開始，前一個群組未確認的操作都已失效。` : '');
+    }
+  });
+
+  fetch('/api/ai/status').then((r) => r.json()).then((s) => {
+    ai.mode = s.mode;
+    const badge = $('#aiMode');
+    badge.className = `ai-mode ${s.mode}`;
+    badge.textContent = s.mode === 'claude' ? `Claude API・${s.model}` : s.mode === 'mock' ? '模擬模式（非真實 Claude）' : '尚未設定 API Key';
+    const off = s.mode === 'off';
+    input.disabled = off;
+    send.disabled = off;
+    input.placeholder = off ? '設定 API Key 後才能使用' : '例如：王小明付了 1200 元電費，大家平分';
+    welcome();
+    renderQuick();
+  }).catch(() => { $('#aiMode').textContent = '無法取得狀態'; });
+
+  setSqlHeight();
+})();
