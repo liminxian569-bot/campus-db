@@ -1,5 +1,5 @@
 ﻿USE CampusSplitDB;
-GO
+GO 
 
 SELECT g.group_name AS 群組, g.group_type AS 類型, u.user_name AS 成員, gm.member_role AS 角色
 FROM GroupMembers gm
