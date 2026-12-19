@@ -3,7 +3,7 @@ GO
 
 CREATE TABLE Users (
     user_id     INT IDENTITY(1,1) PRIMARY KEY,
-    student_no  NVARCHAR(20)  NOT NULL UNIQUE,     
+    student_no  NVARCHAR(20)  NOT NULL UNIQUE,
     user_name   NVARCHAR(50)  NOT NULL,
     email       NVARCHAR(100) NULL,
     created_at  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
@@ -39,7 +39,7 @@ CREATE TABLE Expenses (
     amount        DECIMAL(10,2)  NOT NULL CONSTRAINT CK_Expenses_Amount CHECK (amount > 0),
     category      NVARCHAR(20)   NOT NULL DEFAULT N'其他',
     expense_date  DATE           NOT NULL,
-    is_recurring  BIT            NOT NULL DEFAULT 0,   
+    is_recurring  BIT            NOT NULL DEFAULT 0,
     created_at    DATETIME2      NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT FK_Expenses_Member FOREIGN KEY (group_id, payer_id)
         REFERENCES GroupMembers(group_id, user_id)

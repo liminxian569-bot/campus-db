@@ -1,4 +1,3 @@
-
 USE master;
 GO
 
@@ -14,7 +13,6 @@ GO
 
 USE CampusSplitDB;
 GO
-
 
 SELECT name AS 資料庫名稱, create_date AS 建立時間
 FROM sys.databases

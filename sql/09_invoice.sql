@@ -62,7 +62,6 @@ BEGIN
         DECLARE @ubn CHAR(8)       = ISNULL(JSON_VALUE(@invoice, '$.seller_ubn'), '00000000');
         DECLARE @total DECIMAL(10,2) = TRY_CAST(JSON_VALUE(@invoice, '$.total') AS DECIMAL(10,2));
 
-      
         DECLARE @items TABLE (line_no INT PRIMARY KEY, item_name NVARCHAR(100), quantity DECIMAL(10,2), unit_price DECIMAL(10,2), sharers NVARCHAR(MAX));
         INSERT INTO @items
         SELECT CAST([key] AS INT) + 1,
@@ -72,7 +71,6 @@ BEGIN
                JSON_QUERY(value, '$.sharers')
         FROM OPENJSON(@invoice, '$.items');
 
-   
         DECLARE @sh TABLE (line_no INT, user_id INT, PRIMARY KEY (line_no, user_id));
         INSERT INTO @sh
         SELECT DISTINCT i.line_no, TRY_CAST(s.value AS INT)

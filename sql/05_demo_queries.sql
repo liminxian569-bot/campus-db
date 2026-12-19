@@ -43,6 +43,7 @@ BEGIN CATCH
 END CATCH;
 SELECT @before AS 執行前筆數, (SELECT COUNT(*) FROM Expenses) AS 執行後筆數;
 GO
+
 DECLARE @before INT = (SELECT COUNT(*) FROM Expenses);
 BEGIN TRY
     EXEC sp_AddExpenseCustomSplit 1, 1, N'金額對不上', 1000, N'其他', '2026-11-28',
@@ -53,6 +54,7 @@ BEGIN CATCH
 END CATCH;
 SELECT @before AS 執行前筆數, (SELECT COUNT(*) FROM Expenses) AS 執行後筆數;
 GO
+
 BEGIN TRY
     INSERT INTO Expenses (group_id, payer_id, title, amount, expense_date)
     VALUES (1, 1, N'負數測試', -100, '2026-11-25');

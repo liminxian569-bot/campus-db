@@ -13,9 +13,11 @@ DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT n FROM @rounds ORDER BY n;
 OPEN c; FETCH NEXT FROM c INTO @n;
 WHILE @@FETCH_STATUS = 0
 BEGIN
+
     INSERT INTO ExpenseGroups (group_name, group_type) VALUES (CONCAT(N'效能測試 ', @n), N'宿舍');
     SET @g = SCOPE_IDENTITY();
     INSERT INTO GroupMembers (group_id, user_id) SELECT @g, user_id FROM Users WHERE user_id <= 6;
+
     ;WITH nums AS (SELECT TOP (@n) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i
                    FROM sys.all_objects a CROSS JOIN sys.all_objects b)
     INSERT INTO Expenses (group_id, payer_id, title, amount, category, expense_date)
@@ -29,7 +31,7 @@ BEGIN
     FROM Expenses e JOIN GroupMembers gm ON gm.group_id = e.group_id
     WHERE e.group_id = @g;
 
-    DBCC DROPCLEANBUFFERS WITH NO_INFOMSGS; 
+    DBCC DROPCLEANBUFFERS WITH NO_INFOMSGS;
 
     SET @t0 = SYSDATETIME();
     EXEC sp_MonthlyReport @group_id = @g, @year = 2026, @month = 12;
