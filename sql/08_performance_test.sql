@@ -1,5 +1,5 @@
 USE CampusSplitDB;
-GO
+GO 
 SET NOCOUNT ON;
 
 DECLARE @rounds TABLE (n INT);
