@@ -256,29 +256,36 @@
   </div>
   </div>
 
-  <aside id="aiPanel" class="ai-panel" aria-label="Claude AI 智慧分帳助手">
+  <aside id="aiPanel" class="ai-panel" aria-label="AI 智慧分帳助手">
+    <div id="aiResize" class="ai-resize" role="separator" aria-orientation="vertical" aria-label="拖曳調整 AI 面板寬度" tabindex="0" title="拖曳調整寬度，雙擊恢復預設"></div>
     <div class="ai-head">
-      <div>
-        <h2>Claude AI 智慧分帳助手</h2>
+      <div class="ai-title">
+        <h2>AI 分帳助手</h2>
         <span id="aiMode" class="ai-mode">檢查中</span>
       </div>
       <div class="ai-head-btns">
-        <button type="button" id="aiClear" class="ghost small">清除對話</button>
-        <button type="button" id="aiCollapse" class="ai-close" aria-label="收合 AI 助手"><span aria-hidden="true"></span></button>
+        <button type="button" id="aiClear" class="ai-icon" aria-label="清除對話" title="清除對話"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></button>
+        <button type="button" id="aiCollapse" class="ai-icon" aria-label="收合 AI 助手" title="收合"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
       </div>
     </div>
     <div class="ai-ctx">
-      <span id="aiGroup">目前群組：未選擇</span>
+      <span id="aiGroup">未選擇群組</span>
       <label>我是<select id="aiMe"><option value="">未設定</option></select></label>
     </div>
     <div id="aiMsgs" class="ai-msgs" aria-live="polite"></div>
-    <div id="aiQuick" class="ai-quick"></div>
-    <form id="aiForm" class="ai-form" autocomplete="off">
-      <textarea id="aiInput" rows="2" maxlength="1000" placeholder="例如：王小明付了 1200 元電費，大家平分"></textarea>
-      <button type="submit" id="aiSend" class="primary">傳送</button>
-    </form>
-    <p class="ai-note">Enter 傳送，Shift + Enter 換行。AI 只會建立預覽，按「確認寫入」才會寫入資料庫。</p>
+    <div class="ai-bottom">
+      <div class="ai-quick-wrap">
+        <div id="aiQuick" class="ai-quick"></div>
+        <button type="button" id="aiQuickToggle" class="ai-quick-toggle" aria-expanded="true" title="收合快捷指令">快捷</button>
+      </div>
+      <form id="aiForm" class="ai-form" autocomplete="off">
+        <textarea id="aiInput" rows="1" maxlength="1000" placeholder="例如：王小明付了 1200 元電費，大家平分"></textarea>
+        <button type="submit" id="aiSend" class="ai-send" aria-label="傳送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+      </form>
+      <p class="ai-note">Enter 傳送・Shift+Enter 換行・按「確認寫入」才會寫入資料庫</p>
+    </div>
   </aside>
+  <button type="button" id="aiRail" class="ai-rail" aria-controls="aiPanel" aria-expanded="false" title="展開 AI 助手"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg><span>AI 助手</span></button>
   </div>
 
   <button type="button" id="aiFab" class="ai-fab" aria-controls="aiPanel" aria-expanded="false">AI 助手</button>

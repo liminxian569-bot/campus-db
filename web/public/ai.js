@@ -1,5 +1,5 @@
 (() => {
-  const ai = { conv: null, groupId: null, mode: 'off', busy: false, cards: new Map() };
+  const ai = { conv: null, groupId: null, mode: 'off', missing: [], busy: false, cards: new Map() };
   const TOOL_NAMES = {
     get_group_members: '成員名單', get_group_balances: '成員餘額', get_expenses: '支出紀錄',
     get_settlement_suggestions: '還款建議', get_monthly_report: '月報表',
@@ -22,18 +22,93 @@
   $('#sqlToggle').addEventListener('click', () => setTimeout(setSqlHeight, 320));
 
   const narrow = () => window.matchMedia('(max-width: 1100px)').matches;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } },
+  };
+
   function setOpen(open) {
     document.body.classList.toggle('ai-open', open);
     document.body.classList.toggle('ai-collapsed', !open);
     $('#aiFab').setAttribute('aria-expanded', String(open));
-    try { localStorage.setItem('aiOpen', open ? '1' : '0'); } catch (e) { }
-    if (open && !narrow()) input.focus();
+    $('#aiRail').setAttribute('aria-expanded', String(open));
+    store.set('aiOpen', open ? '1' : '0');
+    if (open && !narrow()) { input.focus(); scroll(); }
   }
   $('#aiCollapse').addEventListener('click', () => setOpen(false));
   $('#aiFab').addEventListener('click', () => setOpen(true));
-  let saved = null;
-  try { saved = localStorage.getItem('aiOpen'); } catch (e) { }
-  setOpen(narrow() ? false : saved !== '0');
+  $('#aiRail').addEventListener('click', () => setOpen(true));
+  setOpen(narrow() ? false : store.get('aiOpen') !== '0');
+
+  const DEFAULT_W = 420;
+  const MIN_W = 340;
+  const maxW = () => Math.max(MIN_W, Math.min(720, Math.round(window.innerWidth * 0.45)));
+  const clampW = (w) => Math.round(Math.min(maxW(), Math.max(MIN_W, w)));
+  function setWidth(w, save) {
+    const v = clampW(w);
+    panel.style.setProperty('--aiw', `${v}px`);
+    $('#aiResize').setAttribute('aria-valuenow', String(v));
+    if (save) store.set('aiWidth', String(v));
+    return v;
+  }
+  setWidth(Number(store.get('aiWidth')) || DEFAULT_W, false);
+  window.addEventListener('resize', () => setWidth(parseFloat(getComputedStyle(panel).getPropertyValue('--aiw')) || DEFAULT_W, false));
+
+  const handle = $('#aiResize');
+  handle.setAttribute('aria-valuemin', String(MIN_W));
+  handle.addEventListener('pointerdown', (e) => {
+    if (narrow() || e.button !== 0) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = panel.getBoundingClientRect().width;
+    document.body.classList.add('ai-resizing');
+    const move = (ev) => setWidth(startW + (startX - ev.clientX), false);
+    const up = (ev) => {
+      setWidth(startW + (startX - ev.clientX), true);
+      document.body.classList.remove('ai-resizing');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+  handle.addEventListener('dblclick', () => setWidth(DEFAULT_W, true));
+  handle.addEventListener('keydown', (e) => {
+    const cur = panel.getBoundingClientRect().width;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); setWidth(cur + 20, true); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); setWidth(cur - 20, true); }
+    if (e.key === 'Home') { e.preventDefault(); setWidth(DEFAULT_W, true); }
+  });
+
+  const bottom = panel.querySelector('.ai-bottom');
+  const quick = $('#aiQuick');
+  const quickToggle = $('#aiQuickToggle');
+  function setQuick(show) {
+    bottom.classList.toggle('quick-hidden', !show);
+    quickToggle.setAttribute('aria-expanded', String(show));
+    quickToggle.title = show ? '收合快捷指令' : '展開快捷指令';
+    store.set('aiQuick', show ? '1' : '0');
+  }
+  quickToggle.addEventListener('click', () => setQuick(bottom.classList.contains('quick-hidden')));
+  setQuick(store.get('aiQuick') !== '0');
+  const quickEdge = () => quick.classList.toggle('at-end', quick.scrollLeft + quick.clientWidth >= quick.scrollWidth - 4);
+  quick.addEventListener('scroll', quickEdge, { passive: true });
+  quick.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && quick.scrollWidth > quick.clientWidth) { e.preventDefault(); quick.scrollLeft += e.deltaY; }
+  }, { passive: false });
+
+  function autoGrow() {
+    const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 24;
+    input.style.height = 'auto';
+    const h = Math.min(input.scrollHeight, 160);
+    input.style.height = `${Math.max(30, h)}px`;
+    input.style.overflowY = input.scrollHeight > 160 ? 'auto' : 'hidden';
+    if (stick) scroll();
+  }
+  input.addEventListener('input', autoGrow);
 
   function md(text) {
     const lines = esc(text).split('\n');
@@ -79,7 +154,8 @@
     msgs.innerHTML = '';
     const g = state.groups.find((x) => x.group_id === state.groupId);
     if (ai.mode === 'off') {
-      addMsg('sys', '<p><b>AI 助手尚未設定。</b></p><p>在 <code>web/.env</code> 填入 <code>ANTHROPIC_API_KEY</code> 與 <code>ANTHROPIC_MODEL</code> 後重新啟動 <code>npm start</code> 即可使用。左邊原本的記帳功能都能照常使用。</p>');
+      const need = ai.missing && ai.missing.length ? ai.missing.map((k) => `<code>${esc(k)}</code>`).join('、') : '<code>AI_PROVIDER</code>';
+      addMsg('sys', `<p><b>AI 助手尚未設定。</b></p><p>在 <code>web/.env</code> 設定 ${need} 後重新啟動 <code>npm start</code>。可選 Gemini（免費 API）、Ollama（本機模型）或 Claude。左邊原本的記帳功能都能照常使用。</p>`);
       return;
     }
     addMsg('ai', `<p>你好，我可以幫${g ? `「${esc(g.group_name)}」` : '這個群組'}記帳、查欠款、記錄還款和分析月報表。</p><p>要寫入資料庫的操作，我只會先建立預覽，你按「確認」才會真的寫入。</p>`);
@@ -87,10 +163,11 @@
 
   function renderQuick() {
     const first = state.members[0] ? state.members[0].user_name : '王小明';
-    $('#aiQuick').innerHTML = QUICK.map((q) => `<button type="button" class="chip" data-send="${esc(q)}">${esc(q)}</button>`).join('') +
+    quick.innerHTML = QUICK.map((q) => `<button type="button" class="chip" data-send="${esc(q)}">${esc(q)}</button>`).join('') +
       `<button type="button" class="chip outline" data-fill="${esc(`${first}付了 500 元晚餐，大家平分`)}">記一筆支出…</button>`;
-    $('#aiQuick').querySelectorAll('[data-send]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.send)));
-    $('#aiQuick').querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.fill; input.focus(); }));
+    quick.querySelectorAll('[data-send]').forEach((b) => b.addEventListener('click', () => submit(b.dataset.send)));
+    quick.querySelectorAll('[data-fill]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.fill; autoGrow(); input.focus(); }));
+    requestAnimationFrame(quickEdge);
   }
 
   function renderMe() {
@@ -166,6 +243,7 @@
     setCard(op.id, 'cancelled', res.ok ? '已取消，沒有寫入資料庫' : (r.error || '無法取消'));
     if (what === 'edit') {
       input.value = '修改剛剛那筆：';
+      autoGrow();
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     }
@@ -178,6 +256,7 @@
     send.disabled = true;
     addMsg('user', `<p>${esc(message).replace(/\n/g, '<br>')}</p>`);
     input.value = '';
+    autoGrow();
     const wait = addMsg('ai thinking', '<span class="dots"><i></i><i></i><i></i></span>AI 處理中');
     try {
       const res = await fetch('/api/ai/chat', {
@@ -235,7 +314,8 @@
 
   hooks.groupChanged.push(() => {
     const g = state.groups.find((x) => x.group_id === state.groupId);
-    $('#aiGroup').textContent = g ? `目前群組：${g.group_name}` : '目前群組：未選擇';
+    $('#aiGroup').textContent = g ? g.group_name : '未選擇群組';
+    $('#aiGroup').title = g ? `目前群組：${g.group_name}` : '';
     renderMe();
     renderQuick();
     if (ai.groupId !== state.groupId) {
@@ -247,13 +327,16 @@
 
   fetch('/api/ai/status').then((r) => r.json()).then((s) => {
     ai.mode = s.mode;
+    ai.missing = s.missing || [];
     const badge = $('#aiMode');
+    const NAMES = { claude: 'Claude', gemini: 'Gemini', ollama: 'Ollama' };
     badge.className = `ai-mode ${s.mode}`;
-    badge.textContent = s.mode === 'claude' ? `Claude API・${s.model}` : s.mode === 'mock' ? '模擬模式（非真實 Claude）' : '尚未設定 API Key';
+    badge.textContent = NAMES[s.mode] ? `${NAMES[s.mode]}・${s.model}` : s.mode === 'mock' ? '模擬模式（非真實 AI）' : '尚未設定';
+    badge.title = NAMES[s.mode] ? `${s.label}：${s.model}` : s.mode === 'mock' ? '用固定規則解析指令，不是真實 AI 模型' : (s.error || 'web/.env 尚未設定 AI 供應商');
     const off = s.mode === 'off';
     input.disabled = off;
     send.disabled = off;
-    input.placeholder = off ? '設定 API Key 後才能使用' : '例如：王小明付了 1200 元電費，大家平分';
+    input.placeholder = off ? '設定 AI 供應商後才能使用' : '例如：王小明付了 1200 元電費，大家平分';
     welcome();
     renderQuick();
   }).catch(() => { $('#aiMode').textContent = '無法取得狀態'; });
