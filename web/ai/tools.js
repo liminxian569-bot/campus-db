@@ -136,7 +136,12 @@ function createExecutor({ db, pending }) {
         return out({
           ok: true,
           balance_sum: sum,
-          members: rows.map((r) => ({ user_id: r.user_id, name: r.user_name, paid: Number(r.total_paid), owed: Number(r.total_owed), net_balance: Number(r.net_balance) })),
+          note: 'net_balance 正數代表別人欠他（應收），負數代表他欠別人（應付），0 代表已結清。回答時直接使用 status 文字。',
+          members: rows.map((r) => {
+            const n = Number(r.net_balance);
+            const status = n > 0 ? `別人欠他 ${n.toFixed(2)} 元` : n < 0 ? `他欠別人 ${(-n).toFixed(2)} 元` : '已結清';
+            return { user_id: r.user_id, name: r.user_name, paid: Number(r.total_paid), owed: Number(r.total_owed), net_balance: n, status };
+          }),
         });
       }
       case 'get_expenses': {
