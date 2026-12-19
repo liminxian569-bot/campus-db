@@ -2,7 +2,7 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const sql = require('mssql');
-
+ 
 const config = {
   server: process.env.DB_SERVER || 'localhost',
   database: process.env.DB_NAME || 'CampusSplitDB',
