@@ -1,5 +1,5 @@
 USE CampusSplitDB;
-GO
+GO 
 
 SET NOCOUNT ON;
 IF OBJECT_ID('tempdb..#r') IS NOT NULL DROP TABLE #r;
