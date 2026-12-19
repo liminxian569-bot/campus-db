@@ -2,7 +2,7 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const sql = require('mssql');
- 
+
 const config = {
   server: process.env.DB_SERVER || 'localhost',
   database: process.env.DB_NAME || 'CampusSplitDB',
@@ -25,6 +25,8 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
+
+require('./ai/routes')(app, poolPromise, sql);
 
 const route = (fn) => async (req, res) => {
   try {
