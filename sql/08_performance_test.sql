@@ -1,7 +1,7 @@
 USE CampusSplitDB;
 GO 
 SET NOCOUNT ON;
-
+ 
 DECLARE @rounds TABLE (n INT);
 INSERT INTO @rounds VALUES (1000), (10000);
 
