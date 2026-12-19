@@ -1,9 +1,3 @@
-// 期末延伸：掃電子發票自動記帳
-// 依財政部「電子發票證明聯二維條碼規格」解析左右兩個 QR Code：
-//   左 QR：前 77 碼固定表頭（發票號碼 10、民國日期 7、隨機碼 4、銷售額 8 位 16 進位、總計額 8 位 16 進位、
-//          買方統編 8、賣方統編 8、加密驗證 24），之後以「:」分隔：營業人自行使用區(10)、本 QR 品目筆數、
-//          總品目筆數、中文編碼參數（0 Big5、1 UTF-8、2 Base64），再接「品名:數量:單價:」重複
-//   右 QR：以「**」開頭，接續其餘品項
 const inv = { left: null, right: null, parsed: null, stream: null, timer: null, leftAt: 0 };
 
 const HEADER_RE = /^[A-Z]{2}\d{8}\d{7}[0-9A-Za-z]{4}[0-9A-Fa-f]{8}[0-9A-Fa-f]{8}\d{8}\d{8}/;
@@ -12,7 +6,7 @@ const textBytes = (str) => new TextEncoder().encode(str);
 
 function decodeBytes(bytes, enc) {
   if (enc === '0') {
-    try { return new TextDecoder('big5').decode(new Uint8Array(bytes)); } catch (e) { /* 瀏覽器不支援時改用 UTF-8 */ }
+    try { return new TextDecoder('big5').decode(new Uint8Array(bytes)); } catch (e) {  }
   }
   return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
 }
@@ -22,7 +16,6 @@ function base64ToUtf8(b64) {
   return new TextDecoder('utf-8').decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 }
 
-// 解析左右兩個 QR Code 的原始位元組，回傳發票物件
 function parseInvoice(leftBytes, rightBytes) {
   const head = latin1(leftBytes);
   if (!HEADER_RE.test(head)) throw new Error('這不是電子發票左邊的 QR Code');
@@ -32,18 +25,17 @@ function parseInvoice(leftBytes, rightBytes) {
   const total = parseInt(head.slice(29, 37), 16);
   const seller = head.slice(45, 53);
 
-  // 表頭之後：:營業人自行使用區(10):本 QR 品目筆數:總品目筆數:編碼參數:品項…
   const rest = head.slice(77);
   let items = [], qrCount = 0, totalCount = 0, enc = '1';
   if (rest.startsWith(':')) {
-    const afterArea = rest.slice(12); // 「:」+ 10 碼 +「:」
+    const afterArea = rest.slice(12);
     const parts = afterArea.split(':');
     qrCount = Number(parts[0]) || 0;
     totalCount = Number(parts[1]) || 0;
     enc = parts[2] || '1';
     const offset = 77 + 12 + parts[0].length + 1 + parts[1].length + 1 + parts[2].length + 1;
     const leftItemBytes = Array.from(leftBytes).slice(offset);
-    const rightItemBytes = rightBytes ? Array.from(rightBytes).slice(2) : []; // 去掉開頭的 **
+    const rightItemBytes = rightBytes ? Array.from(rightBytes).slice(2) : [];
 
     let text;
     if (enc === '2') {
@@ -52,7 +44,7 @@ function parseInvoice(leftBytes, rightBytes) {
         text = base64ToUtf8(raw.replace(/:/g, ''));
         if (!text.includes(':')) throw new Error('not joined');
       } catch (e) {
-        // 有些營業人只把品名各自做 Base64：逐欄解碼品名
+
         const t = raw.split(':');
         text = t.map((v, i) => (i % 3 === 0 && v ? (() => { try { return base64ToUtf8(v); } catch (x) { return v; } })() : v)).join(':');
       }
@@ -70,14 +62,12 @@ function parseInvoice(leftBytes, rightBytes) {
   return { invoice_no: no, invoice_date: date, seller_ubn: seller, total, items, qrCount, totalCount, encoding: enc };
 }
 
-// ---------- 掃描 ----------
 function tryDecode(ctx, x, y, w, h) {
   if (w < 40 || h < 40) return null;
   const img = ctx.getImageData(x, y, w, h);
   return jsQR(img.data, w, h, { inversionAttempts: 'attemptBoth' });
 }
 
-// 從一張畫面找 QR Code：整張、左半、右半各試一次（jsQR 一次只認一個）
 function scanFrame(source, w, h) {
   const canvas = document.createElement('canvas');
   const scale = Math.min(1, 1400 / Math.max(w, h));
@@ -111,7 +101,7 @@ function maybeFinish(force = false) {
   let p;
   try { p = parseInvoice(inv.left, inv.right); } catch (e) { toast(e.message, true); inv.left = null; return; }
   const complete = p.totalCount > 0 && p.items.length >= p.totalCount;
-  // 品項齊了、或兩個 QR 都掃到、或左邊掃到後等了 3 秒還找不到右邊，就進入下一步
+
   if (complete || inv.right || force || Date.now() - inv.leftAt > 3000) {
     stopCamera();
     showInvoice(p);
@@ -186,7 +176,6 @@ $('#qrTextBtn').addEventListener('click', () => {
   else maybeFinish(true);
 });
 
-// ---------- 品項分攤 ----------
 function showInvoice(p) {
   inv.parsed = p;
   const ids = state.members.map((m) => m.user_id);
@@ -227,7 +216,6 @@ function renderItems() {
   updatePreview();
 }
 
-// 預覽每人應付：規則與 sp_AddInvoiceExpense 相同（每個品項均分、無條件捨去到分、尾差給編號最小的人）
 function updatePreview() {
   const p = inv.parsed;
   const per = {};

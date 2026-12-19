@@ -1,8 +1,5 @@
-// 校園分帳簿 前端
-// 所有資料都向後端 API 要；後端再去查 SQL Server 的 View 或執行預存程序
-
 const state = { groups: [], groupId: null, members: [] };
-// 其他模組（掃發票）可以掛上的事件
+
 const hooks = { groupChanged: [], tabShown: [], refreshed: [] };
 const $ = (sel) => document.querySelector(sel);
 const money = (n) => Number(n).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -10,7 +7,6 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const PLUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ARROW = '<svg viewBox="0 0 34 12" aria-hidden="true"><path d="M1 6h30M26 1l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-// ---------- 和後端溝通 ----------
 async function api(url, options = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
@@ -51,7 +47,6 @@ $('#sqlToggle').addEventListener('click', () => {
   document.body.style.paddingBottom = closed ? '80px' : '';
 });
 
-// ---------- 群組 ----------
 async function loadGroups(selectId) {
   state.groups = await api('/api/groups');
   $('#groupBar').innerHTML = state.groups.map((g) =>
@@ -100,7 +95,6 @@ async function refreshAll() {
   if ($('#tab-report').classList.contains('active')) loadReport();
 }
 
-// ---------- 帳目驗證 ----------
 async function loadCheck() {
   const c = await api(`/api/groups/${state.groupId}/check`);
   const ok = Number(c.balance_sum) === 0 && c.problem_count === 0;
@@ -114,7 +108,6 @@ async function loadCheck() {
   if (sumEl) sumEl.textContent = money(c.balance_sum);
 }
 
-// ---------- 總覽：平衡秤 ----------
 async function loadBalances() {
   const rows = await api(`/api/groups/${state.groupId}/balances`);
   if (!rows.length) {
@@ -187,7 +180,6 @@ async function loadExpenses() {
   }));
 }
 
-// ---------- 新增支出 ----------
 function fillMemberSelects() {
   const opts = state.members.map((m) => `<option value="${m.user_id}">${esc(m.user_name)}</option>`).join('');
   $('#payerSelect').innerHTML = opts;
@@ -212,7 +204,6 @@ function renderShareList() {
   updateHint();
 }
 
-// 預覽每人金額：規則和 sp_AddExpenseEqualSplit 相同（無條件捨去到分，尾差給 user_id 最小的人）
 function equalPreview(amount, ids) {
   const cents = Math.round(amount * 100);
   const each = Math.floor(cents / ids.length);
@@ -262,7 +253,6 @@ $('#expenseForm').addEventListener('submit', async (e) => {
       .map((i) => ({ user_id: i.dataset.uid, amount: i.value }));
   }
 
-  // 一般情況先在網頁擋下明顯錯誤；示範模式則直接送到資料庫，讓預存程序 THROW + ROLLBACK
   if (!$('#skipCheck').checked && $('#shareHint').classList.contains('bad')) {
     toast($('#shareHint').textContent, true);
     return;
@@ -279,7 +269,6 @@ $('#expenseForm').addEventListener('submit', async (e) => {
   }
 });
 
-// ---------- 還款 ----------
 async function loadSuggestions() {
   const rows = await api(`/api/groups/${state.groupId}/suggestions`);
   const ol = $('#suggestList');
@@ -318,7 +307,6 @@ $('#settleForm').addEventListener('submit', async (e) => {
   if (await addSettlement(f.from_user_id.value, f.to_user_id.value, f.amount.value)) f.amount.value = '';
 });
 
-// ---------- 月報表 ----------
 function initReportSelects() {
   const now = new Date();
   const y = now.getFullYear();
@@ -353,7 +341,6 @@ async function loadReport() {
 
 $('#reportForm').addEventListener('submit', (e) => { e.preventDefault(); loadReport(); });
 
-// ---------- 成員 ----------
 function renderMembers() {
   $('#memberRows').innerHTML = state.members.length ? state.members.map((m) => `
     <tr><td><b style="font-weight:500">${esc(m.user_name)}</b></td>
@@ -396,7 +383,6 @@ $('#deleteGroupBtn').addEventListener('click', async () => {
   } catch (err) { toast(err.message, true); }
 });
 
-// ---------- 新增群組 ----------
 function openGroupDialog() {
   $('#groupForm').reset();
   $('#groupDialog').showModal();
@@ -417,7 +403,6 @@ $('#groupForm').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message, true); }
 });
 
-// ---------- 分頁切換 ----------
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
@@ -431,7 +416,6 @@ function switchTab(name) {
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
-// ---------- 啟動 ----------
 $('#expenseForm').expense_date.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 initReportSelects();
 loadGroups().catch((err) => toast('無法載入資料：' + err.message, true));
