@@ -19,7 +19,7 @@
 
 **方法**：以 SQL Server 建立關聯式資料庫，將使用者、群組、支出、分攤明細、還款分開存放（正規化至 3NF），由資料庫即時計算每人淨欠款；再以 Node.js 網頁呼叫資料庫的 View 與預存程序，讓使用者在瀏覽器操作。
 
-- **6 張資料表**：`Users`、`ExpenseGroups`、`GroupMembers`（使用者與群組的 M:N 關聯表）、`Expenses`、`ExpenseShares`、`Settlements`
+- **9 張資料表**：核心分帳 6 張 `Users`、`ExpenseGroups`、`GroupMembers`（使用者與群組的 M:N 關聯表）、`Expenses`、`ExpenseShares`、`Settlements`；電子發票 3 張 `Invoices`、`InvoiceItems`、`InvoiceItemShares`
 - **完整性約束**：付款人與還款雙方必須是該群組成員（複合外鍵）；金額以 `CHECK` 限制大於 0
 - **交易控制**：新增支出時，支出與分攤明細在同一交易寫入，並在 `COMMIT` 前驗證「分攤加總＝支出總額」，任一條件不符即整筆 `ROLLBACK`
 - **最小權限**：網頁使用的 `campus_app` 帳號只能讀取與執行預存程序，不能直接 `INSERT/UPDATE/DELETE` 資料表，所有寫入一定經過預存程序的驗證
@@ -33,6 +33,10 @@ erDiagram
     Expenses ||--|{ ExpenseShares : "分攤為"
     Users ||--o{ ExpenseShares : "應付"
     GroupMembers ||--o{ Settlements : "還款／收款"
+    Expenses ||--o| Invoices : "來源發票"
+    Invoices ||--|{ InvoiceItems : "包含品項"
+    InvoiceItems ||--|{ InvoiceItemShares : "分給"
+    Users ||--o{ InvoiceItemShares : "分攤品項"
 ```
 
 淨餘額 = 代墊金額 − 應分攤金額 + 已還出金額 − 已收回金額（正數：別人欠我；負數：我欠別人）
@@ -65,9 +69,9 @@ erDiagram
 | 4 | `04_seed_data.sql` | 匯入虛構測試資料（**想從空白開始自己輸入資料，跳過這一支**） |
 | 5 | `05_demo_queries.sql` | Demo 查詢，一段一段反白執行 |
 | 6 | `06_create_app_login.sql` | 建立網頁專用帳號 `campus_app`（最小權限） |
-| 7 | `07_test_cases.sql` | （選用）21 組交易、約束與權限測試，執行後需重跑 01～04、06 還原資料 |
+| 7 | `07_test_cases.sql` | （選用）27 組交易、約束、權限與電子發票測試，需先執行 09；執行後需重跑 01～04、06、09 還原資料 |
 | 8 | `08_performance_test.sql` | （選用）1,000／10,000 筆支出的查詢效能測試，執行後同樣需還原 |
-| 9 | `09_invoice.sql` | 期末延伸：電子發票資料表與依品項分攤的預存程序 |
+| 9 | `09_invoice.sql` | 電子發票資料表與依品項分攤的預存程序 |
 
 ### 二、開啟 SQL Server 的網頁連線（只需設定一次）
 
@@ -112,5 +116,16 @@ npm start
 | 分攤名單混入非群組成員 | 錯誤 `50002 分攤成員中有人不屬於此群組`，執行前後 `Expenses` 筆數相同 |
 | 自訂分攤加總 900 ≠ 總額 1000 | 錯誤 `50003 分攤加總不等於支出總額`，執行前後 `Expenses` 筆數相同 |
 | 還款金額超過欠款 | 錯誤 `50010 還款金額超過目前欠款` |
+| 還款給沒有應收款項的人 | 錯誤 `50024 收款人目前沒有應收款項` |
+| 同一張電子發票重複記帳 | 錯誤 `50020 這張發票已經記過帳了，不能重複記帳` |
 | 輸入金額 `-100` | 被 `CK_Expenses_Amount` CHECK 約束拒絕 |
 | 以 `campus_app` 直接 `INSERT` 資料表 | `The INSERT permission was denied`，只能透過預存程序寫入 |
+
+**完整測試（`07_test_cases.sql`）**：27 組交易、約束、權限與電子發票測試全數通過。
+
+**效能測試（`08_performance_test.sql`，開發機實測）**
+
+| 支出筆數 | 分攤筆數 | 月結報表 | 淨餘額查詢 |
+|---:|---:|---:|---:|
+| 1,000 | 6,000 | 25 毫秒 | 8 毫秒 |
+| 10,000 | 60,000 | 86 毫秒 | 32 毫秒 |
