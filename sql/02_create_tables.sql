@@ -8,7 +8,7 @@ CREATE TABLE Users (
     email       NVARCHAR(100) NULL,
     created_at  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
 );
-GO
+GO 
 
 CREATE TABLE ExpenseGroups (
     group_id    INT IDENTITY(1,1) PRIMARY KEY,
