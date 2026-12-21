@@ -15,6 +15,7 @@
 | 答案正確性 | — | 後端驗證 AI 回答的每個金額 |
 | 資料庫結構 | 9 張資料表 | 完全不變 |
 | 程式碼 | `v1-original` 分支 | `main` 分支（本頁） |
+| 展示影片 | https://youtu.be/_mfbqzC61C0 | https://youtu.be/Mt0QuExu1t0 |
 
 ## 組員與分工
 
@@ -165,8 +166,3 @@ npm start
 | 本月月報 | 呼叫 `sp_MonthlyReport` | 總支出 4432 元，餐飲占 72.92%，與資料庫一致 |
 
 自動化測試 52 組（金額驗證、多輪修改、重複寫入、Prompt Injection、金鑰保護）全數通過；加入 AI 後 27 組 SQL 測試仍全數通過。
-
-**展示影片**
-
-- 系統展示：https://youtu.be/_mfbqzC61C0
-- AI Agent 展示：https://youtu.be/Mt0QuExu1t0
