@@ -27,7 +27,10 @@ function parse(text, ctx, today) {
   let participants = null;
   if (/大家|全部|所有|平分|四個室友|每個人/.test(text)) participants = ctx.members.map((m) => m.user_id);
   const only = text.match(/只有(.+?)(?:分|平分|兩個人)/);
-  if (only) participants = ctx.members.filter((m) => only[1].includes(m.user_name)).map((m) => m.user_id);
+  if (only) {
+    participants = ctx.members.filter((m) => only[1].includes(m.user_name)).map((m) => m.user_id);
+    if (/我/.test(only[1]) && ctx.me && !participants.includes(ctx.me.user_id)) participants.unshift(ctx.me.user_id);
+  }
   const excluded = ctx.members.filter((m) => new RegExp(`${m.user_name}不用分`).test(text)).map((m) => m.user_id);
   if (excluded.length) participants = (participants || ctx.members.map((m) => m.user_id)).filter((id) => !excluded.includes(id));
   return { found, amount, date, title: kw ? kw[0] : null, category: kw ? kw[1] : '其他', custom, payer, mePaid, participants };
@@ -37,6 +40,37 @@ module.exports = async function mockAgent({ s, ctx, call, message, today }) {
   const p = parse(message, ctx, today);
   const t = today();
   const name = (id) => (ctx.members.find((m) => m.user_id === id) || {}).user_name;
+
+  const codeMatch = message.match(/\bP(\d+)\b/i);
+  const preview = codeMatch ? `P${codeMatch[1]}` : undefined;
+  if (/取消|算了|不要了|不記了/.test(message) && !/還款建議/.test(message)) {
+    const r = await call('cancel_preview', { preview });
+    return r.ok ? `${r.status}。` : r.error;
+  }
+  if (/改成|改為|換成|修改|只有.{0,12}(分|兩|三|四)|日期改|改到/.test(message)) {
+    const change = { preview };
+    const amt = message.match(/(\d+(?:\.\d{1,2})?)\s*(?:元|塊)/);
+    if (amt) change.amount = Number(amt[1]);
+    if (/昨天/.test(message)) change.expense_date = today(-1).date;
+    else if (/前天/.test(message)) change.expense_date = today(-2).date;
+    else if (/今天/.test(message)) change.expense_date = today().date;
+    const only = message.match(/只有(.+?)(?:兩|三|四|分|平分)/);
+    if (only) {
+      const ids = ctx.members.filter((m) => only[1].includes(m.user_name)).map((m) => m.user_id);
+      if (/我/.test(only[1])) {
+        if (!ctx.me) return '請先在上方「我是」選單選擇你是哪位成員，我才知道「我」是誰。';
+        ids.unshift(ctx.me.user_id);
+      }
+      const unknown = only[1].replace(/我|跟|和|與|、|,|，|\s/g, ' ').split(' ').filter((w) => w && !ctx.members.some((m) => m.user_name === w));
+      if (unknown.length) return `這個群組找不到成員「${unknown[0]}」，請確認名字。`;
+      change.participant_ids = [...new Set(ids)];
+    }
+    if (Object.keys(change).length === 1) return '請告訴我要改成什麼，例如「改成 600 元」或「只有我跟陳大華兩個人分」。';
+    const r = await call('modify_preview', change);
+    if (!r.ok) return `無法修改預覽：${r.error}`;
+    const each = r.preview.shares ? `，${r.preview.shares.map((x) => `${x.name} ${fmt(x.amount)} 元`).join('、')}` : '';
+    return `已把 ${r.preview_code} 更新為第 ${r.version} 版：${fmt(r.preview.amount)} 元${each}。舊的預覽已失效，請按新卡片的「確認寫入」。`;
+  }
 
   if (s.draft && !/欠|還款建議|怎麼還|月報|這個月/.test(message)) {
     const d = s.draft;
@@ -92,6 +126,10 @@ module.exports = async function mockAgent({ s, ctx, call, message, today }) {
   if (/欠|結清|帳務狀況|餘額/.test(message)) {
     const r = await call('get_group_balances', {});
     if (!r.members.length) return '這個群組還沒有成員。';
+    if (/我/.test(message) && !p.found.length) {
+      if (!r.me) return '請先在上方「我是」選單選擇你是哪位成員，我才知道「我」是誰。';
+      return `${r.me.name}目前${r.me.status}（全部帳目，已含還款）。`;
+    }
     if (p.found.length) {
       const x = r.members.find((mm) => mm.user_id === p.found[0].user_id);
       if (x.net_balance < 0) return `${x.name}目前欠 ${fmt(-x.net_balance)} 元。`;
@@ -112,7 +150,7 @@ module.exports = async function mockAgent({ s, ctx, call, message, today }) {
   if (p.amount && /付|花|記一筆|買|出/.test(message)) {
     const title = p.title || '共同支出';
     const who = message.match(/([\u4e00-\u9fff]{2,4}?)(?:先)?(?:付|幫)/);
-    if (!p.payer && who && !/^(我|今天|昨天|前天|大家|誰)/.test(who[1]) && !ctx.members.some((m) => m.user_name === who[1])) {
+    if (!p.payer && !p.mePaid && who && !/^(我|今天|昨天|前天|大家|誰)/.test(who[1]) && !/我/.test(who[1]) && !ctx.members.some((m) => m.user_name === who[1])) {
       return `這個群組找不到成員「${who[1]}」，請確認名字，或先到「成員」分頁加入他。`;
     }
     let payerId = p.payer ? p.payer.user_id : null;
@@ -138,5 +176,5 @@ module.exports = async function mockAgent({ s, ctx, call, message, today }) {
     return `已建立「${title}」${fmt(p.amount)} 元的平均分攤預覽，每人分攤請看下方卡片。請按「確認」才會寫入資料庫。`;
   }
 
-  return '模擬模式只認得固定句型，例如：「王小明付了 1200 元電費，大家平分」「誰目前欠最多錢？」「張家豪還王小明 300 元」「幫我分析這個月的支出」。填入 API Key 改用真實 Claude 後，就能理解一般口語。';
+  return '模擬模式只認得固定句型，例如：「王小明付了 1200 元電費，大家平分」「誰目前欠最多錢？」「張家豪還王小明 300 元」「幫我分析這個月的支出」。切換到 Gemini、Ollama 或 Claude 等真實模型後，就能理解一般口語。';
 };
