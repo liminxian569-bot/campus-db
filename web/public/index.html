@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-type="宿舍">
+  <div class="layout">
+  <div class="main-col">
   <header class="topbar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -252,6 +254,43 @@
 
     </div>
   </div>
+  </div>
+
+  <aside id="aiPanel" class="ai-panel" aria-label="AI 智慧分帳助手">
+    <div id="aiResize" class="ai-resize" role="separator" aria-orientation="vertical" aria-label="拖曳調整 AI 面板寬度" tabindex="0" title="拖曳調整寬度，雙擊恢復預設"></div>
+    <div class="ai-head">
+      <div class="ai-title">
+        <h2>AI 分帳助手</h2>
+        <button type="button" id="aiModel" class="ai-mode" aria-haspopup="menu" aria-expanded="false" aria-controls="aiModelMenu"><span id="aiModelName">檢查中</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg></button>
+      </div>
+      <div class="ai-head-btns">
+        <button type="button" id="aiClear" class="ai-icon" aria-label="清除對話" title="清除對話"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></button>
+        <button type="button" id="aiCollapse" class="ai-icon" aria-label="收合 AI 助手" title="收合"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
+      </div>
+    </div>
+    <div id="aiModelMenu" class="ai-model-menu" role="menu" hidden></div>
+    <div class="ai-ctx">
+      <span id="aiGroup">未選擇群組</span>
+      <label>我是<select id="aiMe"><option value="">未設定</option></select></label>
+    </div>
+    <div id="aiMsgs" class="ai-msgs" aria-live="polite"></div>
+    <button type="button" id="aiNewMsg" class="ai-newmsg" hidden>↓ 新訊息</button>
+    <div class="ai-bottom">
+      <div class="ai-quick-wrap">
+        <div id="aiQuick" class="ai-quick"></div>
+        <button type="button" id="aiQuickToggle" class="ai-quick-toggle" aria-expanded="true" title="收合快捷指令">快捷</button>
+      </div>
+      <form id="aiForm" class="ai-form" autocomplete="off">
+        <textarea id="aiInput" rows="1" maxlength="1000" placeholder="例如：王小明付了 1200 元電費，大家平分"></textarea>
+        <button type="submit" id="aiSend" class="ai-send" aria-label="傳送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button>
+      </form>
+      <p class="ai-note">Enter 傳送・Esc 停止・按「確認寫入」才會寫入資料庫</p>
+    </div>
+  </aside>
+  <button type="button" id="aiRail" class="ai-rail" aria-controls="aiPanel" aria-expanded="false" title="展開 AI 助手"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg><span>AI 助手</span></button>
+  </div>
+
+  <button type="button" id="aiFab" class="ai-fab" aria-controls="aiPanel" aria-expanded="false">AI 助手</button>
 
   <aside class="sql-log" id="sqlPanel">
     <button class="sql-head" id="sqlToggle" aria-expanded="true">
@@ -284,5 +323,6 @@
   <script src="/vendor/jsQR.js"></script>
   <script src="app.js"></script>
   <script src="invoice.js"></script>
+  <script src="ai.js"></script>
 </body>
 </html>

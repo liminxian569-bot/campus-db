@@ -5,13 +5,16 @@
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test:ai": "node test/ai-test.js",
+    "test:db-sql": "node test/make-test-sql.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.17"
   },
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "dotenv": "^16.6.1",
     "express": "^4.22.3",
     "jsqr": "^1.4.0",
