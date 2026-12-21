@@ -1,5 +1,9 @@
 node_modules/
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
- 
+_backup_*/
+web/test/test-db-sql/
+web/test/last-result.json
