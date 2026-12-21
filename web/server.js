@@ -286,7 +286,13 @@ app.delete('/api/groups/:id/members/:uid', route(async (pool, req) => {
 
 const PORT = Number(process.env.PORT || 3000);
 poolPromise
-  .then(() => app.listen(PORT, () => console.log(`已連上 ${config.database}，請開啟 http://localhost:${PORT}`)))
+  .then(() => {
+    const server = app.listen(PORT, () => console.log(`已連上 ${config.database}，請開啟 http://localhost:${PORT}`));
+    server.on('error', (err) => {
+      console.error(err.code === 'EADDRINUSE' ? `連接埠 ${PORT} 已被其他程式使用，請關閉後再執行，或在 web/.env 改用其他 PORT。` : `網站無法啟動：${err.message}`);
+      process.exit(1);
+    });
+  })
   .catch((err) => {
     console.error('無法連線到 SQL Server：', err.message);
     console.error('請檢查 web/.env 的設定，並確認 SQL Server 已開啟 TCP/IP 與 SQL 驗證（見 README）。');
