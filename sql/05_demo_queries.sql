@@ -27,7 +27,7 @@ FROM vw_MemberBalance
 GROUP BY group_id, group_name;
 
 SELECT * FROM vw_ExpenseIntegrity;
-
+ 
 EXEC sp_AddExpenseEqualSplit 1, 3, N'冷氣清潔', 800, N'日用品', '2026-11-25', N'1,2,3,4';
 SELECT TOP 1 * FROM Expenses ORDER BY expense_id DESC;
 
