@@ -1,6 +1,6 @@
 ﻿USE CampusSplitDB;
 GO
-
+ 
 INSERT INTO Users (student_no, user_name, email) VALUES
 (N'B11500001', N'王小明', N'b11500001@example.edu.tw'),
 (N'B11500002', N'陳大華', N'b11500002@example.edu.tw'),
