@@ -3,7 +3,7 @@ GO
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
- 
+  
 CREATE TABLE Invoices (
     invoice_id    INT IDENTITY(1,1) PRIMARY KEY,
     expense_id    INT           NOT NULL UNIQUE,
