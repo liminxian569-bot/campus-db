@@ -18,7 +18,7 @@ CREATE TABLE ExpenseGroups (
     created_at  DATETIME2     NOT NULL DEFAULT SYSDATETIME()
 );
 GO
-
+ 
 CREATE TABLE GroupMembers (
     group_id    INT           NOT NULL,
     user_id     INT           NOT NULL,
