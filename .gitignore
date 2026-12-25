@@ -7,3 +7,4 @@ node_modules/
 _backup_*/
 web/test/test-db-sql/
 web/test/last-result.json
+web/test/last-auth-result.json
