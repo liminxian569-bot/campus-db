@@ -21,12 +21,24 @@ else config.port = Number(process.env.DB_PORT || 1433);
 const poolPromise = sql.connect(config);
 
 const app = express();
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  });
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
 
+const auth = require('./auth')(app, poolPromise, sql);
+
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
 
-require('./ai/routes')(app, poolPromise, sql);
+require('./ai/routes')(app, poolPromise, sql, auth);
 
 const route = (fn) => async (req, res) => {
   try {
@@ -57,8 +69,8 @@ const toInt = (v, name) => {
 };
 
 app.get('/api/health', route(async (pool) => {
-  const r = await pool.request().query('SELECT DB_NAME() AS db, @@VERSION AS version');
-  return { data: r.recordset[0], sql: 'SELECT DB_NAME(), @@VERSION' };
+  await pool.request().query('SELECT 1 AS ok');
+  return { data: { ok: true }, sql: 'SELECT 1' };
 }));
 
 app.get('/api/groups', route(async (pool) => {
@@ -283,6 +295,12 @@ app.delete('/api/groups/:id/members/:uid', route(async (pool, req) => {
   await pool.request().input('group_id', sql.Int, id).input('user_id', sql.Int, uid).execute('sp_RemoveMember');
   return { data: { removed: uid }, sql: req.sqlText };
 }));
+
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ error: '送出的資料格式錯誤' });
+  console.error(err);
+  res.status(500).json({ error: '伺服器發生錯誤' });
+});
 
 const PORT = Number(process.env.PORT || 3000);
 poolPromise
