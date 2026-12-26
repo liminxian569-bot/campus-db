@@ -18,7 +18,7 @@
 | 資料庫結構 | 9 張資料表 | 9 張帳務資料表完全不變；登入另用 1 張 `Accounts` |
 | 登入驗證 | 無 | 姓名＋密碼登入，伺服器端 Session |
 | 程式碼 | `v1-original` 分支 | `main` 分支（本頁） |
-| 展示影片 | https://youtu.be/_mfbqzC61C0 | https://youtu.be/Mt0QuExu1t0 |
+| 展示影片 | https://youtu.be/_mfbqzC61C0 | AI Agent：https://youtu.be/Mt0QuExu1t0　登入功能：https://youtu.be/kHLNVH05iCg |
 
 ## 組員與分工
 
