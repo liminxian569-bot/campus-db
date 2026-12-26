@@ -4,7 +4,7 @@
 
 這是資料庫課程專題的 AI 升級版：在原本的資料庫與網頁之上，加入可以用中文對話記帳、查欠款、記還款、分析月報的 AI Agent。資料庫的 9 張帳務資料表、ERD、View、預存程序與正規化設計都沒有更動，AI 只能透過白名單工具呼叫既有的 View 與預存程序。
 
-本分支（`feature/auth`）另外加入登入系統：使用者必須以姓名與密碼登入才能使用系統，詳見〈登入系統〉一節。
+系統另外加入登入功能：使用者必須以姓名與密碼登入才能使用，帳號由管理者在 SSMS 建立，詳見〈登入系統〉一節。
 
 ## 版本演進
 
@@ -66,7 +66,7 @@ erDiagram
 |---|---|
 | 資料庫 | Microsoft SQL Server 2019 以上（需相容性層級 130 以上，才能使用 `STRING_SPLIT`、`OPENJSON`） |
 | 管理工具 | SQL Server Management Studio (SSMS) |
-| 網頁執行環境 | Node.js 18.17 以上（套件：express、express-session、memorystore、bcryptjs、mssql、dotenv、@anthropic-ai/sdk，見 `web/package.json`） |
+| 網頁執行環境 | Node.js 18.17 以上（套件：express、express-session、memorystore、mssql、dotenv、@anthropic-ai/sdk，見 `web/package.json`） |
 | AI 模型 | Google Gemini API（`gemini-3.5-flash-lite`，Google AI Studio 免費金鑰）；未設定金鑰時 AI 面板無法使用，其餘功能不受影響 |
 | 作業系統 | Windows 10／11 |
 
@@ -93,7 +93,8 @@ erDiagram
 | 8 | `08_performance_test.sql` | （選用）1,000／10,000 筆支出的查詢效能測試，執行後同樣需還原 |
 | 9 | `09_invoice.sql` | 電子發票資料表與依品項分攤的預存程序 |
 | 10 | `10_index_execution_plan.sql` | （選用）索引對月報表的影響，在獨立的測試資料庫執行，結束後自動刪除，不影響正式資料 |
-| 11 | `11_accounts.sql` | 登入帳號資料表 `Accounts` 與相關預存程序；可重複執行，不會清除已建立的帳號，需在 06 之後執行 |
+| 11 | `11_accounts.sql` | 登入帳號資料表 `Accounts`、密碼雜湊函數與帳號管理預存程序；可重複執行，不會清除已建立的帳號，需在 06 之後執行 |
+| 12 | `12_manage_accounts.sql` | 用 SSMS 建立、查詢、停用、啟用帳號與重設密碼（見〈登入系統〉） |
 
 ### 二、開啟 SQL Server 的網頁連線（只需設定一次）
 
@@ -127,11 +128,11 @@ npm start
 
 ### 設計
 
-- **登入方式**：姓名＋密碼。帳號由管理者用命令列建立，網頁沒有註冊、忘記密碼或第三方登入。
+- **登入方式**：姓名＋密碼。帳號只存在 SQL Server 的 `Accounts` 資料表，由管理者在 SSMS 建立與管理，不需要命令列；網頁沒有註冊、忘記密碼或第三方登入。
 - **兩種身分分開**：「登入操作者」由後端 Session 決定；「帳務當事人」（付款、分攤、還款的成員）照原本方式選擇。登入後仍可以替其他成員記帳、查看全群組欠款與月報，AI 面板的「我是」選單也照常切換，不會改變登入操作者。
 - **資料表**：新增 `Accounts`（`account_id`、`username`、`password_hash`、`created_at`、`last_login_at`、`is_active`），與原本 9 張帳務資料表沒有關聯，也沒有修改它們。
-- **最小權限**：網頁帳號 `campus_app` 被拒絕直接讀寫 `Accounts`，只能透過 `sp_GetLoginAccount`、`sp_CreateAccount` 等預存程序存取。
-- **密碼**：以 bcrypt（cost 12）雜湊後儲存，資料庫沒有明文密碼。
+- **最小權限**：網頁帳號 `campus_app` 被拒絕直接讀寫 `Accounts`，只能執行登入用的 `sp_GetLoginAccount`、`sp_GetSessionAccount`、`sp_RecordLogin`；建立帳號、重設密碼、停用等管理預存程序也被拒絕，只有在 SSMS 以管理者身分登入才能執行。
+- **密碼**：SQL Server 以 PBKDF2-HMAC-SHA256（600,000 次、16 位元組隨機鹽值）計算雜湊後儲存，格式為 `pbkdf2_sha256$次數$鹽值$雜湊`；Node.js 登入時用相同演算法重算比對。資料庫沒有明文密碼。
 
 ### 安全機制
 
@@ -149,28 +150,34 @@ npm start
 
 登入操作者的 `account_id` 與姓名保存在後端的 `req.auth`，之後若要加入操作稽核，新增支出、刪除、還款與 AI 記帳都能直接取得真實操作者。
 
-### 建立帳號
+### 用 SSMS 管理帳號
 
-1. 在 SSMS 執行 `sql/11_accounts.sql`（已執行過 01～06、09 的資料庫直接執行即可，不會影響帳務資料）。
-2. 產生 Session 密鑰，貼到 `web/.env`：
+1. **建立資料表（只需一次）**：在 SSMS 開啟並執行 `sql/11_accounts.sql`。已執行過 01～06、09 的資料庫直接執行即可，不會影響帳務資料；重複執行也不會清除帳號。
+2. **開啟管理腳本**：在 SSMS 開啟 `sql/12_manage_accounts.sql`，只要改最上面三行再按 F5：
 
-```bash
-cd web
-npm install
-npm run account -- secret
+```sql
+DECLARE @動作 NVARCHAR(20)  = N'建立';
+DECLARE @姓名 NVARCHAR(50)  = N'王小明';
+DECLARE @密碼 NVARCHAR(200) = N'至少8個字元的密碼';
 ```
 
-把印出的 `SESSION_SECRET=…` 這一行加到 `web/.env`。沒有設定也能啟動，但每次重新啟動網站，所有人都要重新登入。
+| `@動作` | 需要填 | 結果 |
+|---|---|---|
+| `列出` | — | 列出所有帳號、狀態、最後登入時間（不顯示密碼與雜湊） |
+| `建立` | 姓名、密碼 | 建立帳號，約需 5～10 秒計算雜湊 |
+| `重設密碼` | 姓名、密碼 | 換成新密碼 |
+| `停用` | 姓名 | 不能再登入；已登入的人 10 秒內被登出 |
+| `啟用` | 姓名 | 恢復登入 |
+| `產生密鑰` | — | 產生一行 `SESSION_SECRET=…` |
 
-3. 建立登入帳號（依提示輸入姓名與密碼，密碼不會顯示在螢幕上，至少 8 個字元）：
+3. **設定 Session 密鑰（只需一次）**：把 `@動作` 改成 `產生密鑰` 執行，將結果那一行貼到 `web/.env`。沒有設定也能啟動，但每次重新啟動網站，所有人都要重新登入。
+4. `npm start` 後開啟 `localhost:3000`，輸入姓名與密碼登入；右上角會顯示登入者姓名與「登出」按鈕。
 
-```bash
-npm run account -- add
-```
-
-其他指令：`npm run account -- list`（列出帳號）、`passwd 姓名`（重設密碼）、`disable 姓名`（停用）、`enable 姓名`（重新啟用）。
-
-4. `npm start` 後開啟 `localhost:3000`，輸入剛才的姓名與密碼登入；右上角會顯示登入者姓名與「登出」按鈕。
+**密碼安全注意**
+- 密碼由 SQL Server 內的 `fn_HashPassword` 計算雜湊，不需要另外的工具；資料表裡只有雜湊值。
+- 執行完「建立」或「重設密碼」後，把 `@密碼` 改回 `N''`，或不要存檔就關閉視窗，避免密碼留在 `.sql` 檔。
+- 腳本在建立或重設密碼後會清除 SQL Server 的查詢計畫快取，避免含密碼的查詢文字留在快取中（需要管理者權限，本機安裝 SQL Server 的 Windows 帳號預設就有）。
+- 雜湊與比對只發生在本機的 SQL Server 與網站，密碼不會傳到外部。
 
 ## 範例輸出
 
@@ -231,7 +238,7 @@ npm run account -- add
 
 自動化測試 52 組（金額驗證、多輪修改、重複寫入、Prompt Injection、金鑰保護）全數通過；加入 AI 後 27 組 SQL 測試仍全數通過。
 
-**登入系統測試（`npm run test:auth`，獨立測試資料庫 `CampusSplitDB_AuthTest`）**：29 項全數通過，包含正確與錯誤登入、空白輸入、未登入存取網頁／帳務 API／AI API、重新整理維持登入、登出與停用後失效、Session ID 重新產生、多帳號 Session 與 AI 預覽隔離、替其他成員記帳、「我是」切換、CSRF、SQL Injection、XSS、速率限制、密碼雜湊、最小權限、六個分頁與電子發票、區域網路登入。加入登入後，上述 27 組 SQL 測試與 52 組 AI 自動化測試（模擬 Gemini API）仍全數通過。執行方式：
+**登入系統測試（`npm run test:auth`，獨立測試資料庫 `CampusSplitDB_AuthTest`）**：31 項全數通過，包含用 SSMS 預存程序建立的帳號可在網頁登入、正確與錯誤登入、空白輸入、未登入存取網頁／帳務 API／AI API、重新整理維持登入、登出與停用後失效、Session ID 重新產生、多帳號 Session 與 AI 預覽隔離、替其他成員記帳、「我是」切換、CSRF、SQL Injection、XSS、速率限制、密碼雜湊、最小權限、六個分頁與電子發票、區域網路登入。加入登入後，上述 27 組 SQL 測試與 52 組 AI 自動化測試（模擬 Gemini API）仍全數通過。執行方式：
 
 ```bash
 cd web
