@@ -4,7 +4,7 @@
 
 這是資料庫課程專題的 AI 升級版：在原本的資料庫與網頁之上，加入可以用中文對話記帳、查欠款、記還款、分析月報的 AI Agent。資料庫的 9 張帳務資料表、ERD、View、預存程序與正規化設計都沒有更動，AI 只能透過白名單工具呼叫既有的 View 與預存程序。
 
-系統另外加入登入功能：使用者必須以姓名與密碼登入才能使用，帳號由管理者在 SSMS 建立，詳見〈登入系統〉一節。
+系統另外加入登入功能與操作稽核：使用者必須以姓名與密碼登入才能使用，帳號由管理者在 SSMS 建立；每次新增、刪除支出、還款、群組與成員時，資料庫會自動記下實際登入者，詳見〈登入系統〉與〈操作稽核〉。
 
 ## 版本演進
 
@@ -15,10 +15,11 @@
 | 修改未確認的帳 | 重新填寫 | 「改成 600 元」「只有我跟陳大同分」 |
 | 寫入安全 | 預存程序＋交易 | 再加上預覽確認、防重複寫入 |
 | 答案正確性 | — | 後端驗證 AI 回答的每個金額 |
-| 資料庫結構 | 9 張資料表 | 9 張帳務資料表完全不變；登入另用 1 張 `Accounts` |
+| 資料庫結構 | 9 張資料表 | 9 張帳務資料表完全不變；另有登入用 `Accounts` 與稽核用 `AuditLogs` |
 | 登入驗證 | 無 | 姓名＋密碼登入，伺服器端 Session |
+| 操作稽核 | 無 | 觸發程序自動寫入 `AuditLogs`，記下實際登入者、修改前後資料；網頁「操作紀錄」分頁查詢 |
 | 程式碼 | `v1-original` 分支 | `main` 分支（本頁） |
-| 展示影片 | https://youtu.be/_mfbqzC61C0 | AI Agent https://youtu.be/Mt0QuExu1t0<br>登入功能 https://youtu.be/kHLNVH05iCg |
+| 展示影片 | https://youtu.be/_mfbqzC61C0 | AI Agent https://youtu.be/Mt0QuExu1t0<br>登入與操作稽核 https://youtu.be/B7nB5bRkCio |
 
 ## 組員與分工
 
@@ -37,7 +38,7 @@
 
 **方法**：以 SQL Server 建立關聯式資料庫，將使用者、群組、支出、分攤明細、還款分開存放（正規化至 3NF），由資料庫即時計算每人淨欠款；再以 Node.js 網頁呼叫資料庫的 View 與預存程序，讓使用者在瀏覽器操作。
 
-- **9 張資料表**：核心分帳 6 張 `Users`、`ExpenseGroups`、`GroupMembers`（使用者與群組的 M:N 關聯表）、`Expenses`、`ExpenseShares`、`Settlements`；電子發票 3 張 `Invoices`、`InvoiceItems`、`InvoiceItemShares`
+- **11 張資料表**：帳務 9 張，核心分帳 6 張 `Users`、`ExpenseGroups`、`GroupMembers`（使用者與群組的 M:N 關聯表）、`Expenses`、`ExpenseShares`、`Settlements`，電子發票 3 張 `Invoices`、`InvoiceItems`、`InvoiceItemShares`；另有登入用 `Accounts`、操作稽核用 `AuditLogs`
 - **完整性約束**：付款人與還款雙方必須是該群組成員（複合外鍵）；金額以 `CHECK` 限制大於 0
 - **交易控制**：新增支出時，支出與分攤明細在同一交易寫入，並在 `COMMIT` 前驗證「分攤加總＝支出總額」，任一條件不符即整筆 `ROLLBACK`
 - **最小權限**：網頁使用的 `campus_app` 帳號只能讀取與執行預存程序，不能直接 `INSERT/UPDATE/DELETE` 資料表，所有寫入一定經過預存程序的驗證
@@ -56,7 +57,10 @@ erDiagram
     Invoices ||--|{ InvoiceItems : "包含品項"
     InvoiceItems ||--|{ InvoiceItemShares : "分給"
     Users ||--o{ InvoiceItemShares : "分攤品項"
+    Accounts ||--o{ AuditLogs : "實際操作者"
 ```
+
+`AuditLogs` 只以外鍵連到 `Accounts`；群組、支出等編號以快照欄位保存，原本的資料被刪除後紀錄仍然保留。
 
 淨餘額 = 代墊金額 − 應分攤金額 + 已還出金額 − 已收回金額（正數：別人欠我；負數：我欠別人）
 
@@ -89,12 +93,13 @@ erDiagram
 | 4 | `04_seed_data.sql` | 匯入虛構測試資料（**想從空白開始自己輸入資料，跳過這一支**） |
 | 5 | `05_demo_queries.sql` | Demo 查詢，一段一段反白執行 |
 | 6 | `06_create_app_login.sql` | 建立網頁專用帳號 `campus_app`（最小權限） |
-| 7 | `07_test_cases.sql` | （選用）27 組交易、約束、權限與電子發票測試，需先執行 09；執行後需重跑 01～04、06、09 還原資料 |
+| 7 | `07_test_cases.sql` | （選用）27 組交易、約束、權限與電子發票測試，需先執行 09；執行後需重跑 01～04、06、09、11、13 還原資料（重跑 01 會清除帳號與稽核紀錄，建議改在 `npm run test:db-sql` 產生的測試資料庫執行） |
 | 8 | `08_performance_test.sql` | （選用）1,000／10,000 筆支出的查詢效能測試，執行後同樣需還原 |
 | 9 | `09_invoice.sql` | 電子發票資料表與依品項分攤的預存程序 |
 | 10 | `10_index_execution_plan.sql` | （選用）索引對月報表的影響，在獨立的測試資料庫執行，結束後自動刪除，不影響正式資料 |
 | 11 | `11_accounts.sql` | 登入帳號資料表 `Accounts`、密碼雜湊函數與帳號管理預存程序；可重複執行，不會清除已建立的帳號，需在 06 之後執行 |
 | 12 | `12_manage_accounts.sql` | 用 SSMS 建立、查詢、停用、啟用帳號與重設密碼（見〈登入系統〉） |
+| 13 | `13_audit_logs.sql` | 操作稽核資料表 `AuditLogs`、稽核觸發程序與查詢預存程序；需先執行 09、11，可重複執行，不會清除已有的紀錄 |
 
 ### 二、開啟 SQL Server 的網頁連線（只需設定一次）
 
@@ -179,6 +184,49 @@ DECLARE @密碼 NVARCHAR(200) = N'至少8個字元的密碼';
 - 腳本在建立或重設密碼後會清除 SQL Server 的查詢計畫快取，避免含密碼的查詢文字留在快取中（需要管理者權限，本機安裝 SQL Server 的 Windows 帳號預設就有）。
 - 雜湊與比對只發生在本機的 SQL Server 與網站，密碼不會傳到外部。
 
+## 操作稽核
+
+依教授建議「加入登入與稽核紀錄表，以觸發程序或預存程序記下誰改了哪一筆」實作。
+
+### 資料表 `AuditLogs`
+
+| 欄位 | 說明 |
+|---|---|
+| `audit_id` | 主鍵（BIGINT IDENTITY），只增不減 |
+| `created_at` | 操作時間，由資料庫自動填入 |
+| `account_id`、`operator_name` | 實際登入者（外鍵指向 `Accounts`）與當時的姓名 |
+| `source` | `manual` 手動操作、`ai` AI Agent 確認寫入、`db` 管理者在 SSMS 直接修改（CHECK 約束） |
+| `request_ref` | AI 操作對應的預覽編號，例如 `AI P1 v2` |
+| `action_type`、`target_type`、`target_id` | 操作類型（13 種，CHECK 約束）、對象類型與編號 |
+| `group_id`、`group_name` | 所屬群組與當時的群組名稱 |
+| `subject_user_id`、`subject_name`、`amount` | 帳務當事人（付款人、還款人或成員）與金額，和實際操作者分開 |
+| `summary` | 一句話說明，例如「新增支出「晚餐」800 元，付款人 王小明」 |
+| `old_value`、`new_value` | 修改前、修改後的資料（JSON，CHECK `ISJSON`），包含分攤明細與發票品項 |
+
+- `group_id`、`target_id` 刻意不設外鍵，支出或群組刪除後，歷史紀錄仍然保留。
+- 索引：時間、群組、操作者、對象各一個，對應網頁的篩選與排序。
+- 不記錄密碼、密碼雜湊、API Key、Session 或 CSRF Token；`Accounts` 的異動也不寫入稽核。
+
+### 運作方式
+
+- **觸發程序**：`Expenses`、`ExpenseShares`、`Settlements`、`ExpenseGroups`、`GroupMembers`、`Invoices`、`InvoiceItems` 各有一個 AFTER 觸發程序，原本的預存程序與帳務邏輯完全沒有修改。觸發程序在帳務寫入的同一個交易中執行，任何一步失敗而 ROLLBACK 時，稽核紀錄也一起消失。
+- **操作者來源**：網站在呼叫寫入預存程序的同一個批次中，以 `sp_set_session_context` 傳入 Session 裡的登入者編號，執行完立即清除。操作者不由前端或 AI 傳入，觸發程序再到 `Accounts` 確認帳號存在且啟用；沒有傳入或帳號不存在時，不會算到任何帳號頭上，而是記為「資料庫直接操作」並記下資料庫登入名稱（舊版網站與 SSMS 修改都是這種情況）。
+- **AI Agent**：預覽與修改預覽不會寫入資料庫，也不產生紀錄；按「確認寫入」後才寫入並記為 `ai`，重複確認只會寫入一次。
+- **只能新增**：網頁資料庫帳號 `campus_app` 不得直接讀寫 `AuditLogs`，只能透過 `sp_GetAuditLogs`、`sp_GetAuditFilterOptions` 查詢。已提交的紀錄不得由一般應用程式修改或刪除；資料表另有保護觸發程序，擋下直接的修改、刪除與手動新增（具 sysadmin 權限的管理者仍可停用觸發程序，見〈目前限制〉）。
+- **網頁「操作紀錄」分頁**：可依操作者、操作類型、群組、來源、日期篩選，由新到舊排列並分頁；點一筆可看修改前後的資料。與下方「資料庫動作紀錄」不同：後者只顯示這次在瀏覽器執行的 SQL，重新整理就消失。
+
+### 使用方式
+
+1. 在 SSMS 執行 `13_audit_logs.sql`（需先執行 09、11；可重複執行）。
+2. 重新 `npm start`，登入後操作，到「操作紀錄」分頁查看。
+3. 在 SSMS 也可直接查詢：`EXEC sp_GetAuditLogs @group_id = 1, @page = 1;`
+
+### 目前限制
+
+- 展示用的共享帳務模式：登入者都能查看所有群組的操作紀錄，沒有依群組限制查看權限。
+- 網頁目前沒有修改支出、修改群組或刪除還款的功能，這些稽核類型只會在 SSMS 直接修改資料時出現。
+- 擁有 sysadmin 或 db_owner 權限的管理者仍可停用觸發程序或刪除整張資料表；後續可再強化稽核紀錄的完整性與竄改偵測能力。
+
 ## 範例輸出
 
 以下為執行 `01`～`04` 後，於 `05_demo_queries.sql` 取得的結果。
@@ -245,5 +293,7 @@ cd web
 set TEST_DB_NAME=CampusSplitDB_AuthTest
 npm run test:auth
 ```
+
+**操作稽核測試（`npm run test:audit`，獨立測試資料庫 `CampusSplitDB_AuditTest`）**：14 項全數通過，包含手動與 AI 記帳記錄實際操作者、AI 預覽與取消不產生紀錄、重複確認不重複寫入、修改前後內容、刪除後保留歷史、替他人記帳時操作者與付款人分開、交易失敗一起回滾、未登入不能存取、`campus_app` 不能竄改、篩選與分頁、SQL Injection／XSS／CSRF、不含敏感資料、原有功能正常。加入稽核後，27 組 SQL、52 組 AI（模擬 Gemini API）與 31 項登入測試仍全數通過。
 
 測試資料庫需先用 `npm run test:db-sql` 產生的腳本建立（名稱必須含 Test，測試程式拒絕對正式資料庫執行）。
