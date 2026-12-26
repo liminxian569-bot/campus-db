@@ -3,8 +3,8 @@ const createPendingStore = require('./pending');
 const { createExecutor } = require('./tools');
 const { createAgent } = require('./agent');
 
-module.exports = function mountAi(app, poolPromise, sql, auth) {
-  const db = createDb(poolPromise, sql);
+module.exports = function mountAi(app, poolPromise, sql, auth, audit) {
+  const db = createDb(poolPromise, sql, audit);
   const pending = createPendingStore();
   const execute = createExecutor({ db, pending });
   const agent = createAgent({ db, pending, execute });
@@ -93,16 +93,17 @@ module.exports = function mountAi(app, poolPromise, sql, auth) {
   });
 
   const runners = {
-    equal_expense: (op) => db.addEqual(op.group_id, op.params),
-    custom_expense: (op) => db.addCustom(op.group_id, op.params),
-    settlement: (op) => db.addSettlement(op.group_id, op.params),
+    equal_expense: (op, actor) => db.addEqual(op.group_id, op.params, actor),
+    custom_expense: (op, actor) => db.addCustom(op.group_id, op.params, actor),
+    settlement: (op, actor) => db.addSettlement(op.group_id, op.params, actor),
   };
+  const aiActor = (req, op) => ({ accountId: req.auth && req.auth.accountId, source: 'ai', ref: `AI ${op.code} v${op.version}` });
 
   app.post('/api/ai/pending/:id/confirm', async (req, res) => {
     const groupId = int((req.body || {}).group_id);
     if (!groupId) return res.status(400).json({ error: '請先選擇群組' });
     if (!uuid(req.params.id) || !owned(req, pending.get(req.params.id))) return res.status(404).json({ error: '找不到這筆待確認操作' });
-    const r = await pending.confirm(req.params.id, groupId, (op) => runners[op.type](op));
+    const r = await pending.confirm(req.params.id, groupId, (op) => runners[op.type](op, aiActor(req, op)));
     const op = pending.get(req.params.id);
     if (r.code === 200 && op && !r.already) {
       const id = op.type === 'settlement' ? r.op.result.new_settlement_id : r.op.result.new_expense_id;

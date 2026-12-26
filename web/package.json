@@ -8,7 +8,8 @@
     "start": "node server.js",
     "test:ai": "node test/ai-test.js",
     "test:db-sql": "node test/make-test-sql.js",
-    "test:auth": "node test/auth-test.js"
+    "test:auth": "node test/auth-test.js",
+    "test:audit": "node test/audit-test.js"
   },
   "engines": {
     "node": ">=18.17"
