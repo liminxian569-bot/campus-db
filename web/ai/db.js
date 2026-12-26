@@ -1,4 +1,4 @@
-module.exports = (poolPromise, sql) => {
+module.exports = (poolPromise, sql, audit) => {
   const pool = () => poolPromise;
 
   async function members(groupId) {
@@ -57,46 +57,46 @@ module.exports = (poolPromise, sql) => {
     };
   }
 
-  async function addEqual(groupId, p) {
+  async function addEqual(groupId, p, actor) {
     const list = p.participant_ids.join(',');
     const text = `EXEC sp_AddExpenseEqualSplit ${groupId}, ${p.payer_id}, N'${p.title}', ${p.amount}, N'${p.category}', '${p.expense_date}', N'${list}'`;
-    const out = await (await pool()).request()
-      .input('group_id', sql.Int, groupId)
-      .input('payer_id', sql.Int, p.payer_id)
-      .input('title', sql.NVarChar(100), p.title)
-      .input('amount', sql.Decimal(10, 2), p.amount)
-      .input('category', sql.NVarChar(20), p.category)
-      .input('expense_date', sql.Date, p.expense_date)
-      .input('participants', sql.NVarChar(400), list)
-      .execute('sp_AddExpenseEqualSplit')
+    const out = await audit.execWrite(await pool(), actor, 'sp_AddExpenseEqualSplit', [
+      ['group_id', sql.Int, groupId],
+      ['payer_id', sql.Int, p.payer_id],
+      ['title', sql.NVarChar(100), p.title],
+      ['amount', sql.Decimal(10, 2), p.amount],
+      ['category', sql.NVarChar(20), p.category],
+      ['expense_date', sql.Date, p.expense_date],
+      ['participants', sql.NVarChar(400), list],
+    ])
       .catch((e) => { e.sqlText = text; throw e; });
     return { data: out.recordset[0], sql: text };
   }
 
-  async function addCustom(groupId, p) {
+  async function addCustom(groupId, p, actor) {
     const json = JSON.stringify(p.shares.map((s) => ({ user_id: s.user_id, amount: s.amount })));
     const text = `EXEC sp_AddExpenseCustomSplit ${groupId}, ${p.payer_id}, N'${p.title}', ${p.amount}, N'${p.category}', '${p.expense_date}', N'${json}'`;
-    const out = await (await pool()).request()
-      .input('group_id', sql.Int, groupId)
-      .input('payer_id', sql.Int, p.payer_id)
-      .input('title', sql.NVarChar(100), p.title)
-      .input('amount', sql.Decimal(10, 2), p.amount)
-      .input('category', sql.NVarChar(20), p.category)
-      .input('expense_date', sql.Date, p.expense_date)
-      .input('shares', sql.NVarChar(sql.MAX), json)
-      .execute('sp_AddExpenseCustomSplit')
+    const out = await audit.execWrite(await pool(), actor, 'sp_AddExpenseCustomSplit', [
+      ['group_id', sql.Int, groupId],
+      ['payer_id', sql.Int, p.payer_id],
+      ['title', sql.NVarChar(100), p.title],
+      ['amount', sql.Decimal(10, 2), p.amount],
+      ['category', sql.NVarChar(20), p.category],
+      ['expense_date', sql.Date, p.expense_date],
+      ['shares', sql.NVarChar(sql.MAX), json],
+    ])
       .catch((e) => { e.sqlText = text; throw e; });
     return { data: out.recordset[0], sql: text };
   }
 
-  async function addSettlement(groupId, p) {
+  async function addSettlement(groupId, p, actor) {
     const text = `EXEC sp_AddSettlement ${groupId}, ${p.from_user_id}, ${p.to_user_id}, ${p.amount}`;
-    const out = await (await pool()).request()
-      .input('group_id', sql.Int, groupId)
-      .input('from_user_id', sql.Int, p.from_user_id)
-      .input('to_user_id', sql.Int, p.to_user_id)
-      .input('amount', sql.Decimal(10, 2), p.amount)
-      .execute('sp_AddSettlement')
+    const out = await audit.execWrite(await pool(), actor, 'sp_AddSettlement', [
+      ['group_id', sql.Int, groupId],
+      ['from_user_id', sql.Int, p.from_user_id],
+      ['to_user_id', sql.Int, p.to_user_id],
+      ['amount', sql.Decimal(10, 2), p.amount],
+    ])
       .catch((e) => { e.sqlText = text; throw e; });
     return { data: out.recordset[0], sql: text };
   }
