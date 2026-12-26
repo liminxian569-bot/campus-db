@@ -23,7 +23,16 @@
         <p>宿舍、社團、班級的共同支出，一起記，月底一次算清楚</p>
       </div>
     </div>
-    <div id="checkBadge" class="check-badge">檢查帳目中</div>
+    <div class="topbar-right">
+      <div id="checkBadge" class="check-badge">檢查帳目中</div>
+      <div id="userArea" class="user-area" hidden>
+        <span class="user-chip" title="目前登入者">
+          <svg class="user-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.5 20.5c.9-3.9 3.9-6 7.5-6s6.6 2.1 7.5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="sr-only">登入者：</span><span id="userName"></span>
+        </span>
+        <button id="logoutBtn" class="logout-btn" type="button">登出</button>
+      </div>
+    </div>
   </header>
 
   <div class="shell">
@@ -320,6 +329,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="session.js"></script>
   <script src="/vendor/jsQR.js"></script>
   <script src="app.js"></script>
   <script src="invoice.js"></script>

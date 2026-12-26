@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登入｜校園分帳簿</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="login-page" data-type="宿舍">
+  <main class="login-wrap">
+    <section class="login-card" aria-labelledby="loginTitle">
+      <div class="login-brand">
+        <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="var(--accent)"/>
+          <path d="M20 9v20M10 15h20M10 15l-4 9a4 4 0 0 0 8 0zM30 15l-4 9a4 4 0 0 0 8 0zM14 31h12" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h1 id="loginTitle">校園分帳簿</h1>
+          <p>宿舍、社團、班級的共同支出管理</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="login-form" novalidate>
+        <div id="loginNotice" class="login-notice" role="status" hidden></div>
+
+        <label class="login-field">
+          <span>姓名</span>
+          <input id="username" name="username" type="text" autocomplete="username" maxlength="50" required autofocus>
+        </label>
+
+        <label class="login-field">
+          <span>密碼</span>
+          <span class="pw-wrap">
+            <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+            <button id="togglePw" class="pw-toggle" type="button" aria-label="顯示密碼" aria-pressed="false">顯示</button>
+          </span>
+        </label>
+
+        <p id="loginError" class="login-error" role="alert" hidden></p>
+
+        <button id="loginBtn" class="login-btn" type="submit">登入</button>
+      </form>
+
+      <p class="login-help">帳號由系統管理者建立。忘記密碼請聯絡管理者重設。</p>
+    </section>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

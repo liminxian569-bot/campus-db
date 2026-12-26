@@ -47,6 +47,27 @@ async function waitUp() {
   throw new Error(`伺服器沒有啟動：${serverLog}`);
 }
 
+async function login() {
+  const crypto = require('crypto');
+  const { pool, sql } = await sqlNow();
+  const name = `AI測試-${crypto.randomBytes(3).toString('hex')}`;
+  const password = crypto.randomBytes(12).toString('hex');
+  await pool.request().input('username', sql.NVarChar(50), name).input('password', sql.NVarChar(200), password).input('iterations', sql.Int, 1000).execute('sp_AdminCreateAccount');
+  await pool.close();
+  const raw = globalThis.fetch;
+  const r = await raw(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: name, password }) });
+  if (r.status !== 200) throw new Error(`測試帳號登入失敗：${r.status}`);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const me = await (await raw(`${BASE}/api/auth/me`, { headers: { Cookie: cookie } })).json();
+  globalThis.fetch = (url, opts = {}) => {
+    if (!String(url).startsWith(BASE)) return raw(url, opts);
+    const headers = new Headers(opts.headers || {});
+    headers.set('Cookie', cookie);
+    if (opts.method && opts.method !== 'GET') headers.set('X-CSRF-Token', me.csrf);
+    return raw(url, { ...opts, headers });
+  };
+}
+
 const uuid = () => require('crypto').randomUUID();
 async function post(p, body, opts = {}) {
   const r = await fetch(`${BASE}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...opts });
@@ -102,6 +123,7 @@ async function main() {
   const srv = startServer();
   try {
     await waitUp();
+    await login();
     await fetch(`http://127.0.0.1:${FAKE}/__reset`).catch(() => { });
     const A = 'Gemini 模擬 API';
     const M = '模擬模式';

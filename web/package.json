@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "test:ai": "node test/ai-test.js",
-    "test:db-sql": "node test/make-test-sql.js"
+    "test:db-sql": "node test/make-test-sql.js",
+    "test:auth": "node test/auth-test.js"
   },
   "engines": {
     "node": ">=18.17"
@@ -15,9 +16,12 @@
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^16.6.1",
     "express": "^4.22.3",
+    "express-session": "^1.19.0",
     "jsqr": "^1.4.0",
+    "memorystore": "^1.6.9",
     "mssql": "^11.0.3"
   }
 }
