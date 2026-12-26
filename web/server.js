@@ -34,11 +34,13 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 
 const auth = require('./auth')(app, poolPromise, sql);
+const audit = require('./audit').createAudit(sql);
+const actor = (req) => ({ accountId: req.auth && req.auth.accountId, source: 'manual' });
 
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'jsqr', 'dist')));
 
-require('./ai/routes')(app, poolPromise, sql, auth);
+require('./ai/routes')(app, poolPromise, sql, auth, audit);
 
 const route = (fn) => async (req, res) => {
   try {
@@ -49,9 +51,10 @@ const route = (fn) => async (req, res) => {
     const num = err.number || (err.originalError && err.originalError.info && err.originalError.info.number);
 
     if (num === 2812 || num === 208) {
-
-      return res.status(400).json({ error: '資料庫還沒有這個功能，請先在 SSMS 執行 09_invoice.sql', code: num, sql: req.sqlText || null });
+      const file = req.path.startsWith('/api/audit') ? '13_audit_logs.sql' : '09_invoice.sql';
+      return res.status(400).json({ error: `資料庫還沒有這個功能，請先在 SSMS 執行 ${file}`, code: num, sql: req.sqlText || null });
     }
+    if (err.status === 401) return res.status(401).json({ error: err.message, auth: false });
     if (num >= 50000 || num === 547 || num === 2627 || err.status === 400) {
       res.status(400).json({ error: err.message, code: num || null, sql: req.sqlText || null });
     } else {
@@ -180,19 +183,20 @@ app.post('/api/groups/:id/expenses', route(async (pool, req) => {
   const date = String(b.expense_date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('日期格式錯誤');
 
-  const r = pool.request()
-    .input('group_id', sql.Int, id)
-    .input('payer_id', sql.Int, payer)
-    .input('title', sql.NVarChar(100), title)
-    .input('amount', sql.Decimal(10, 2), amount)
-    .input('category', sql.NVarChar(20), String(b.category || '其他'))
-    .input('expense_date', sql.Date, date);
+  const base = [
+    ['group_id', sql.Int, id],
+    ['payer_id', sql.Int, payer],
+    ['title', sql.NVarChar(100), title],
+    ['amount', sql.Decimal(10, 2), amount],
+    ['category', sql.NVarChar(20), String(b.category || '其他')],
+    ['expense_date', sql.Date, date],
+  ];
 
   if (b.mode === 'custom') {
     const shares = (b.shares || []).map((s) => ({ user_id: Number(s.user_id), amount: Number(s.amount) }));
     const json = JSON.stringify(shares);
     req.sqlText = `EXEC sp_AddExpenseCustomSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${json}'`;
-    const out = await r.input('shares', sql.NVarChar(sql.MAX), json).execute('sp_AddExpenseCustomSplit');
+    const out = await audit.execWrite(pool, actor(req), 'sp_AddExpenseCustomSplit', [...base, ['shares', sql.NVarChar(sql.MAX), json]]);
     return {
       data: out.recordset[0],
       sql: `EXEC sp_AddExpenseCustomSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${json}'`,
@@ -200,7 +204,7 @@ app.post('/api/groups/:id/expenses', route(async (pool, req) => {
   }
   const list = (b.participants || []).map(Number).join(',');
   req.sqlText = `EXEC sp_AddExpenseEqualSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${list}'`;
-  const out = await r.input('participants', sql.NVarChar(400), list).execute('sp_AddExpenseEqualSplit');
+  const out = await audit.execWrite(pool, actor(req), 'sp_AddExpenseEqualSplit', [...base, ['participants', sql.NVarChar(400), list]]);
   return {
     data: out.recordset[0],
     sql: `EXEC sp_AddExpenseEqualSplit ${id}, ${payer}, N'${title}', ${amount}, …, N'${list}'`,
@@ -210,7 +214,7 @@ app.post('/api/groups/:id/expenses', route(async (pool, req) => {
 app.delete('/api/expenses/:id', route(async (pool, req) => {
   const id = toInt(req.params.id, '支出');
   req.sqlText = `EXEC sp_DeleteExpense @expense_id = ${id}`;
-  await pool.request().input('expense_id', sql.Int, id).execute('sp_DeleteExpense');
+  await audit.execWrite(pool, actor(req), 'sp_DeleteExpense', [['expense_id', sql.Int, id]]);
   return { data: { deleted: id }, sql: `EXEC sp_DeleteExpense @expense_id = ${id}` };
 }));
 
@@ -222,12 +226,12 @@ app.post('/api/groups/:id/settlements', route(async (pool, req) => {
   const amount = Number(b.amount);
   if (!(amount > 0)) throw bad('金額必須大於 0');
   req.sqlText = `EXEC sp_AddSettlement ${id}, ${from}, ${to}, ${amount}`;
-  const out = await pool.request()
-    .input('group_id', sql.Int, id)
-    .input('from_user_id', sql.Int, from)
-    .input('to_user_id', sql.Int, to)
-    .input('amount', sql.Decimal(10, 2), amount)
-    .execute('sp_AddSettlement');
+  const out = await audit.execWrite(pool, actor(req), 'sp_AddSettlement', [
+    ['group_id', sql.Int, id],
+    ['from_user_id', sql.Int, from],
+    ['to_user_id', sql.Int, to],
+    ['amount', sql.Decimal(10, 2), amount],
+  ]);
   return { data: out.recordset[0], sql: `EXEC sp_AddSettlement ${id}, ${from}, ${to}, ${amount}` };
 }));
 
@@ -243,13 +247,13 @@ app.post('/api/groups/:id/invoice-expenses', route(async (pool, req) => {
   });
   const title = String(b.title || '').trim();
   req.sqlText = `EXEC sp_AddInvoiceExpense ${id}, ${payer}, N'${title}', N'${b.category || ''}', N'{"invoice_no":"${inv.invoice_no}", … ${inv.items ? inv.items.length : 0} 個品項}'`;
-  const out = await pool.request()
-    .input('group_id', sql.Int, id)
-    .input('payer_id', sql.Int, payer)
-    .input('title', sql.NVarChar(100), title)
-    .input('category', sql.NVarChar(20), String(b.category || '其他'))
-    .input('invoice', sql.NVarChar(sql.MAX), json)
-    .execute('sp_AddInvoiceExpense');
+  const out = await audit.execWrite(pool, actor(req), 'sp_AddInvoiceExpense', [
+    ['group_id', sql.Int, id],
+    ['payer_id', sql.Int, payer],
+    ['title', sql.NVarChar(100), title],
+    ['category', sql.NVarChar(20), String(b.category || '其他')],
+    ['invoice', sql.NVarChar(sql.MAX), json],
+  ]);
   return { data: out.recordset[0], sql: req.sqlText };
 }));
 
@@ -259,17 +263,17 @@ app.post('/api/groups', route(async (pool, req) => {
   const type = String(b.group_type || '');
   if (!name) throw bad('請輸入群組名稱');
   req.sqlText = `EXEC sp_CreateGroup N'${name}', N'${type}'`;
-  const out = await pool.request()
-    .input('group_name', sql.NVarChar(50), name)
-    .input('group_type', sql.NVarChar(10), type)
-    .execute('sp_CreateGroup');
+  const out = await audit.execWrite(pool, actor(req), 'sp_CreateGroup', [
+    ['group_name', sql.NVarChar(50), name],
+    ['group_type', sql.NVarChar(10), type],
+  ]);
   return { data: out.recordset[0], sql: req.sqlText };
 }));
 
 app.delete('/api/groups/:id', route(async (pool, req) => {
   const id = toInt(req.params.id, '群組');
   req.sqlText = `EXEC sp_DeleteGroup @group_id = ${id}`;
-  await pool.request().input('group_id', sql.Int, id).execute('sp_DeleteGroup');
+  await audit.execWrite(pool, actor(req), 'sp_DeleteGroup', [['group_id', sql.Int, id]]);
   return { data: { deleted: id }, sql: req.sqlText };
 }));
 
@@ -280,11 +284,11 @@ app.post('/api/groups/:id/members', route(async (pool, req) => {
   const no = String(b.student_no || '').trim();
   if (!no) throw bad('請輸入學號');
   req.sqlText = `EXEC sp_AddMember ${id}, N'${name}', N'${no}'`;
-  const out = await pool.request()
-    .input('group_id', sql.Int, id)
-    .input('user_name', sql.NVarChar(50), name)
-    .input('student_no', sql.NVarChar(20), no)
-    .execute('sp_AddMember');
+  const out = await audit.execWrite(pool, actor(req), 'sp_AddMember', [
+    ['group_id', sql.Int, id],
+    ['user_name', sql.NVarChar(50), name],
+    ['student_no', sql.NVarChar(20), no],
+  ]);
   return { data: out.recordset[0], sql: req.sqlText };
 }));
 
@@ -292,8 +296,39 @@ app.delete('/api/groups/:id/members/:uid', route(async (pool, req) => {
   const id = toInt(req.params.id, '群組');
   const uid = toInt(req.params.uid, '成員');
   req.sqlText = `EXEC sp_RemoveMember ${id}, ${uid}`;
-  await pool.request().input('group_id', sql.Int, id).input('user_id', sql.Int, uid).execute('sp_RemoveMember');
+  await audit.execWrite(pool, actor(req), 'sp_RemoveMember', [['group_id', sql.Int, id], ['user_id', sql.Int, uid]]);
   return { data: { removed: uid }, sql: req.sqlText };
+}));
+
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+const optInt = (v, name) => (v === undefined || v === '' ? null : toInt(v, name));
+
+app.get('/api/audit', route(async (pool, req) => {
+  const q = req.query;
+  const action = q.action ? String(q.action) : null;
+  if (action && !audit.ACTIONS.includes(action)) throw bad('操作類型不正確');
+  const source = q.source ? String(q.source) : null;
+  if (source && !['manual', 'ai', 'db'].includes(source)) throw bad('操作來源不正確');
+  const from = q.from ? String(q.from) : null;
+  const to = q.to ? String(q.to) : null;
+  if ((from && !isDate(from)) || (to && !isDate(to))) throw bad('日期格式錯誤');
+  if (from && to && from > to) throw bad('開始日期不能晚於結束日期');
+  const f = {
+    groupId: optInt(q.group_id, '群組'),
+    accountId: optInt(q.account_id, '操作者'),
+    action, source, from, to,
+    page: optInt(q.page, '頁碼') || 1,
+    pageSize: Math.min(optInt(q.page_size, '每頁筆數') || 20, 100),
+  };
+  const data = await audit.list(pool, f);
+  const cond = [f.groupId && `@group_id = ${f.groupId}`, f.accountId && `@account_id = ${f.accountId}`, action && `@action_type = '${action}'`,
+    source && `@source = '${source}'`, from && `@date_from = '${from}'`, to && `@date_to = '${to}'`, `@page = ${f.page}`].filter(Boolean).join(', ');
+  return { data, sql: `EXEC sp_GetAuditLogs ${cond}` };
+}));
+
+app.get('/api/audit/options', route(async (pool) => {
+  const data = await audit.options(pool);
+  return { data, sql: 'EXEC sp_GetAuditFilterOptions' };
 }));
 
 app.use((err, req, res, next) => {
