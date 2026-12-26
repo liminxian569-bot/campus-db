@@ -4,7 +4,6 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const sql = require('mssql');
-const bcrypt = require('bcryptjs');
 
 const DB_NAME = process.env.TEST_DB_NAME || 'CampusSplitDB_AuthTest';
 if (!/test/i.test(DB_NAME)) {
@@ -76,9 +75,9 @@ async function login(u, base = BASE) {
 async function main() {
   const pool = await db();
   for (const u of Object.values(users)) {
-    await pool.request().input('username', sql.NVarChar(50), u.name).input('password_hash', sql.VarChar(100), await bcrypt.hash(u.pw, 4)).execute('sp_CreateAccount');
+    await pool.request().input('username', sql.NVarChar(50), u.name).input('password', sql.NVarChar(200), u.pw).input('iterations', sql.Int, 1000).execute('sp_AdminCreateAccount');
   }
-  await pool.request().input('username', sql.NVarChar(50), users.off.name).input('is_active', sql.Bit, 0).execute('sp_SetAccountActive');
+  await pool.request().input('username', sql.NVarChar(50), users.off.name).input('is_active', sql.Bit, 0).execute('sp_AdminSetActive');
 
   const srv = startServer();
   const L = '登入';
@@ -168,12 +167,12 @@ async function main() {
 
     const inj = await req('/api/auth/login', { method: 'POST', body: { username: "' OR 1=1 --", password: "' OR '1'='1" } });
     const inj2 = await req('/api/auth/login', { method: 'POST', body: { username: `${users.a.name}'--`, password: 'x' } });
-    const tableOk = (await pool.request().execute('sp_ListAccounts')).recordset.length >= 5;
+    const tableOk = (await pool.request().execute('sp_AdminListAccounts')).recordset.length >= 5;
     check('A17', S, 'SQL Injection 字串無法登入，也不影響資料表', inj.status === 401 && inj2.status === 401 && tableOk, `${inj.status}、${inj2.status}`);
 
     const xssName = `<img src=x onerror=alert(1)>${tag}`;
     const xssPw = crypto.randomBytes(10).toString('hex');
-    await pool.request().input('username', sql.NVarChar(50), xssName).input('password_hash', sql.VarChar(100), await bcrypt.hash(xssPw, 4)).execute('sp_CreateAccount');
+    await pool.request().input('username', sql.NVarChar(50), xssName).input('password', sql.NVarChar(200), xssPw).input('iterations', sql.Int, 1000).execute('sp_AdminCreateAccount');
     const X = await login({ name: xssName, pw: xssPw });
     const sessionJs = await req('/session.js');
     const page = await req('/', { cookie: X.cookie });
@@ -189,7 +188,7 @@ async function main() {
 
     const K = await login(users.kick);
     const before = await req('/api/groups', { cookie: K.cookie });
-    await pool.request().input('username', sql.NVarChar(50), users.kick.name).input('is_active', sql.Bit, 0).execute('sp_SetAccountActive');
+    await pool.request().input('username', sql.NVarChar(50), users.kick.name).input('is_active', sql.Bit, 0).execute('sp_AdminSetActive');
     await new Promise((r) => setTimeout(r, 10500));
     const after = await req('/api/groups', { cookie: K.cookie });
     check('A21', L, '已登入的帳號被停用後，10 秒內 Session 失效', before.status === 200 && after.status === 401, `${before.status} → ${after.status}`);
@@ -211,7 +210,7 @@ async function main() {
     const hashes = [];
     for (const u of Object.values(users)) hashes.push((await pool.request().input('username', sql.NVarChar(50), u.name).execute('sp_GetLoginAccount')).recordset[0].password_hash);
     const plain = Object.values(users).some((u) => hashes.includes(u.pw));
-    check('A24', S, '資料庫只存 bcrypt 雜湊，沒有明文密碼', hashes.length >= 5 && hashes.every((h) => /^\$2[aby]\$\d\d\$.{53}$/.test(h)) && !plain, `${hashes.length} 筆，皆為 ${hashes[0].slice(0, 4)}…`);
+    check('A24', S, '資料庫只存 PBKDF2-SHA256 加鹽雜湊，沒有明文密碼', hashes.length >= 5 && hashes.every((h) => /^pbkdf2_sha256\$\d+\$[0-9A-F]{32}\$[0-9A-F]{64}$/.test(h)) && new Set(hashes.map((h) => h.split('$')[2])).size === hashes.length && !plain, `${hashes.length} 筆，皆為 PBKDF2-SHA256，鹽值各不相同`);
 
     let denied = '';
     try { await pool.request().query('SELECT TOP 1 password_hash FROM Accounts'); } catch (e) { denied = e.number || e.message; }
@@ -250,6 +249,24 @@ async function main() {
     } else {
       check('A29', F, '區域網路連線（找不到區域網路 IP，略過）', true);
     }
+
+    const ssmsUser = `管理建立${tag}`;
+    const ssmsPw = `中文密碼${tag}Ab!`;
+    const t0 = Date.now();
+    await pool.request().input('username', sql.NVarChar(50), ssmsUser).input('password', sql.NVarChar(200), ssmsPw).execute('sp_AdminCreateAccount');
+    const sqlMs = Date.now() - t0;
+    const stored = (await pool.request().input('username', sql.NVarChar(50), ssmsUser).execute('sp_GetLoginAccount')).recordset[0].password_hash;
+    const t1 = Date.now();
+    const viaWeb = await login({ name: ssmsUser, pw: ssmsPw });
+    const webMs = Date.now() - t1;
+    const viaWrong = await req('/api/auth/login', { method: 'POST', body: { username: ssmsUser, password: `中文密碼${tag}ab!` } });
+    check('A30', L, '用 SSMS 預存程序建立的帳號（預設 600,000 次 PBKDF2、含中文密碼）可在網頁登入；大小寫不同的密碼被拒絕', /^pbkdf2_sha256\$600000\$/.test(stored) && viaWeb.r.status === 200 && viaWeb.me.username === ssmsUser && viaWrong.status === 401, `SQL 建立 ${sqlMs} 毫秒、網頁驗證 ${webMs} 毫秒`);
+
+    const errs = [];
+    for (const [u, pw] of [[`短密碼${tag}`, '1234567'], [ssmsUser, 'another-password'], ['   ', 'long-enough-pw']]) {
+      try { await pool.request().input('username', sql.NVarChar(50), u).input('password', sql.NVarChar(200), pw).input('iterations', sql.Int, 1000).execute('sp_AdminCreateAccount'); errs.push('ok'); } catch (e) { errs.push(e.number); }
+    }
+    check('A31', S, 'SSMS 建立帳號會檢查：密碼至少 8 字元、姓名不可重複、不可空白', errs.join(',') === '50104,50102,50101', errs.join(','));
   } finally {
     srv.kill();
     await pool.close();

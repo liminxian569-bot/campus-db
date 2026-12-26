@@ -49,11 +49,10 @@ async function waitUp() {
 
 async function login() {
   const crypto = require('crypto');
-  const bcrypt = require('bcryptjs');
   const { pool, sql } = await sqlNow();
   const name = `AI測試-${crypto.randomBytes(3).toString('hex')}`;
   const password = crypto.randomBytes(12).toString('hex');
-  await pool.request().input('username', sql.NVarChar(50), name).input('password_hash', sql.VarChar(100), await bcrypt.hash(password, 4)).execute('sp_CreateAccount');
+  await pool.request().input('username', sql.NVarChar(50), name).input('password', sql.NVarChar(200), password).input('iterations', sql.Int, 1000).execute('sp_AdminCreateAccount');
   await pool.close();
   const raw = globalThis.fetch;
   const r = await raw(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: name, password }) });
