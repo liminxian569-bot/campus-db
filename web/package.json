@@ -8,7 +8,6 @@
     "start": "node server.js",
     "test:ai": "node test/ai-test.js",
     "test:db-sql": "node test/make-test-sql.js",
-    "account": "node scripts/account.js",
     "test:auth": "node test/auth-test.js"
   },
   "engines": {

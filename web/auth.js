@@ -4,7 +4,24 @@ const bcrypt = require('bcryptjs');
 const session = require('express-session');
 const MemoryStore = require('memorystore')(session);
 
-const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 12);
+const DUMMY_HASH = `pbkdf2_sha256$600000$${crypto.randomBytes(16).toString('hex')}$${crypto.randomBytes(32).toString('hex')}`;
+
+function pbkdf2(password, salt, iter) {
+  return new Promise((resolve, reject) => crypto.pbkdf2(password, salt, iter, 32, 'sha256', (e, k) => (e ? reject(e) : resolve(k))));
+}
+
+async function verifyPassword(password, stored) {
+  const s = String(stored || '');
+  const m = s.match(/^pbkdf2_sha256\$(\d+)\$([0-9A-Fa-f]{32})\$([0-9A-Fa-f]{64})$/);
+  if (m) {
+    const iter = Number(m[1]);
+    if (iter < 1000 || iter > 5000000) return false;
+    const key = await pbkdf2(Buffer.from(password, 'utf8'), Buffer.from(m[2], 'hex'), iter);
+    return crypto.timingSafeEqual(key, Buffer.from(m[3], 'hex'));
+  }
+  if (/^\$2[aby]\$/.test(s)) return bcrypt.compare(password, s);
+  return false;
+}
 const GENERIC_FAIL = '姓名或密碼不正確';
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_PER_NAME = 5;
@@ -117,7 +134,7 @@ module.exports = function mountAuth(app, poolPromise, sql) {
         const r = await pool.request().input('username', sql.NVarChar(50), username).execute('sp_GetLoginAccount');
         acc = r.recordset[0] || null;
       }
-      const ok = await bcrypt.compare(password.slice(0, 200), acc ? acc.password_hash : DUMMY_HASH);
+      const ok = await verifyPassword(password.slice(0, 200), acc ? acc.password_hash : DUMMY_HASH);
       if (!acc || !ok || !acc.is_active) {
         limiter.fail(ip, username);
         return res.status(401).json({ error: GENERIC_FAIL });
